@@ -14,12 +14,18 @@ from ..tools.svd import svd_write_register as _svd_write_register
 def register_svd_tools(registrar: SessionToolRegistrar, session: SessionState) -> None:
     require_session_tool_registrar(registrar)
     @registrar.tool()
-    async def svd_load(svd_path: str) -> dict:
+    async def svd_load(svd_path: str | None = None) -> dict:
         """Load a CMSIS-SVD file to enable peripheral register interpretation.
 
-        SVD files define the register map of a chip. You can find SVD files
-        in your chip vendor's SDK, or at https://github.com/posborne/cmsis-svd-data
-        Example: svd_load('/path/to/STM32L496.svd')
+        With svd_path: load that file directly. Without it: search the local
+        machine for an SVD matching the configured target chip — project dir,
+        VS Code extensions, STM32Cube repository, Keil packs, IAR install
+        (in that order). On a hit the result includes "source" (which
+        location provided the file). If nothing matches, the result is
+        "manual_required" with the locations tried: obtain the SVD yourself
+        (vendor SDK, CMSIS pack download, or
+        https://github.com/posborne/cmsis-svd-data), then call svd_load with
+        the explicit path.
         """
         return _svd_load(session, svd_path=svd_path)
 
@@ -38,15 +44,18 @@ def register_svd_tools(registrar: SessionToolRegistrar, session: SessionState) -
         return _svd_get_registers(session, peripheral=peripheral)
 
     @registrar.tool()
-    async def svd_read_peripheral(peripheral: str) -> dict:
+    async def svd_read_peripheral(peripheral: str, include_fields: bool = True) -> dict:
         """Read all register values for a peripheral and interpret each field.
 
         Combines hardware register reads with SVD field definitions to produce
         a structured, human-readable view of peripheral state.
+        include_fields=False returns a compact view (value + interpretation
+        only) — prefer it for large peripherals (12+ registers) to keep the
+        response size manageable for the LLM context.
         Requires probe connected and target halted.
         Example: svd_read_peripheral('USART2')
         """
-        return _svd_read_peripheral(session, peripheral=peripheral)
+        return _svd_read_peripheral(session, peripheral=peripheral, include_fields=include_fields)
 
     @registrar.tool()
     async def svd_write_register(

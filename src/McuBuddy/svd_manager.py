@@ -159,8 +159,13 @@ class SvdManager:
         self,
         peripheral_name: str,
         probe: Any,
+        include_fields: bool = True,
     ) -> dict[str, Any]:
-        """Read all register values for a peripheral and interpret each field."""
+        """Read all register values for a peripheral and interpret each field.
+
+        ``include_fields=False`` returns value + summary per register without
+        the per-field decode — a compact mode for large peripherals.
+        """
         periph = self._resolve_peripheral(peripheral_name)
         if periph is None:
             return self._peripheral_not_found(peripheral_name)
@@ -174,17 +179,17 @@ class SvdManager:
             try:
                 raw_bytes = probe.read_memory(addr, 4)
                 value = int.from_bytes(raw_bytes, "little")
-                decoded = self._decode_register(value, reg["fields"])
-                interpreted.append(
-                    {
-                        "name": reg["name"],
-                        "address": hex(addr),
-                        "value": hex(value),
-                        "description": reg["description"],
-                        "fields": decoded,
-                        "interpretation": self._summarize_register(reg["name"], decoded),
-                    }
-                )
+                decoded = self._decode_register(value, reg["fields"]) if include_fields else []
+                entry = {
+                    "name": reg["name"],
+                    "address": hex(addr),
+                    "value": hex(value),
+                    "description": reg["description"],
+                    "interpretation": self._summarize_register(reg["name"], decoded),
+                }
+                if include_fields:
+                    entry["fields"] = decoded
+                interpreted.append(entry)
             except Exception as exc:
                 errors.append({"register": reg["name"], "error": str(exc)})
 

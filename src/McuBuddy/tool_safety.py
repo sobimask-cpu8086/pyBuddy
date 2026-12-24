@@ -32,6 +32,9 @@ DEFAULT_TOOL_NAMES = frozenset(
         "disconnect_all",
         "finish_debug_session",
         "read_stopped_context",
+        "svd_list_peripherals",
+        "svd_get_registers",
+        "svd_read_peripheral",
     }
 )
 

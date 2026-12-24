@@ -19,7 +19,7 @@ def test_default_profile_is_core() -> None:
 
     assert profile.name == "core"
     assert profile.enabled_tool_names == CORE_TOOL_NAMES
-    assert len(CORE_TOOL_NAMES) == 27
+    assert len(CORE_TOOL_NAMES) == 30
     assert profile.allows("probe_halt") is True
     assert profile.allows("probe_resume") is True
     assert profile.allows("probe_reset") is True

@@ -6,7 +6,7 @@ scenario guidance in the [Project Guide](../PROJECT_GUIDE.md), and capability st
 
 ## Tool Profiles
 
-McuBuddy exposes the `core` profile with the 27-tool `default` toolset. Add comma-separated domains
+McuBuddy exposes the `core` profile with the 30-tool `default` toolset. Add comma-separated domains
 with `MCUBUDDY_TOOLSETS=probe,diagnose`. Supported toolsets are `default`, `probe`, `diagnose`,
 `build_flash`, `rtos`, `logs`, and `experimental`. Select the required domains with
 `MCUBUDDY_TOOLSETS`; there is no aggregate compatibility profile for the

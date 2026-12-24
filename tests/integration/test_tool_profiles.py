@@ -11,7 +11,7 @@ def test_default_server_registers_exact_core_tool_set() -> None:
     app = create_server(SessionState())
 
     assert set(app._tool_manager._tools) == CORE_TOOL_NAMES
-    assert len(app._tool_manager._tools) == 27
+    assert len(app._tool_manager._tools) == 30
     assert "diagnose" not in app._tool_manager._tools
     assert "run_debug_loop" not in app._tool_manager._tools
     assert "probe_write_memory" not in app._tool_manager._tools

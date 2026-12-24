@@ -130,7 +130,7 @@
 
 | 工具 | 配置 | 安全级别 | 主要参数 | 中文说明 |
 |---|---|---|---|---|
-| `svd_load` | `core` | `session-changing` | `svd_path` | 加载CMSIS-SVD，建立外设、寄存器和字段定义。 |
+| `svd_load` | `core` | `session-changing` | `svd_path` | 加载 CMSIS-SVD，建立外设、寄存器和字段定义。`svd_path` 可选：不传时自动定位——缓存（`~/.mcubuddy/svd_cache.json`，成功加载过的芯片下次免搜）→ 工程目录 → VS Code 扩展 → STM32Cube 仓库 → Keil packs → IAR 安装目录。命中返回 `source` 标明来源；全部未命中返回 `manual_required`（含已试位置清单），由 AI 层自行获取文件后再用显式路径调用（成功后自动记入缓存）。 |
 | `svd_list_peripherals` | `toolset-required` | `read-only` | 无 | 列出当前SVD中的全部外设。 |
 | `svd_get_registers` | `toolset-required` | `read-only` | `peripheral` | 返回指定外设的寄存器布局，不访问硬件。 |
 | `svd_read_peripheral` | `core` | `read-only` | `peripheral` | 读取指定外设全部寄存器并解释字段值。 |
