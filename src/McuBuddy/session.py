@@ -9,7 +9,8 @@ from .backends.probe.jlink_backend import JLinkProbeBackend
 from .backends.probe.base import ProbeBackend
 from .backends.probe.pyocd_backend import PyOcdProbeBackend
 from .backends.probe.probe_rs_backend import ProbeRsBackend
-from .build_runtime import KeilBuildRuntime
+from .build_runtime_iar import IarBuildRuntime
+from .build_runtime_keil import KeilBuildRuntime
 from .config import RuntimeConfig
 from .elf_manager import ElfManager
 from .gdb_server import GdbServerRuntime
@@ -96,7 +97,13 @@ class SvdBackend(Protocol):
 
 
 class BuildRuntimeBackend(Protocol):
-    def build(self, build: Any, elf: Any, timeout_seconds: int = 120) -> dict[str, Any]: ...
+    def build(
+        self,
+        build: Any,
+        elf: Any,
+        timeout_seconds: int = 120,
+        build_mode: str = "incremental",
+    ) -> dict[str, Any]: ...
 
     def flash(self, build: Any, elf: Any, timeout_seconds: int = 120) -> dict[str, Any]: ...
 
@@ -147,6 +154,13 @@ class SessionState:
     execution_lock: asyncio.Lock = field(default_factory=asyncio.Lock, repr=False)
 
 
+def create_build_backend(backend: str | None) -> BuildRuntimeBackend:
+    """Return the build runtime for the configured backend name (None -> Keil default)."""
+    if backend == "iar":
+        return IarBuildRuntime()
+    return KeilBuildRuntime()
+
+
 def create_default_session() -> SessionState:
     session = SessionState()
     session.services.probe = create_probe_backend(
@@ -154,4 +168,5 @@ def create_default_session() -> SessionState:
         jlink_dll_path=session.config.probe.jlink_dll_path,
         probe_rs_sidecar_path=session.config.probe.probe_rs_sidecar_path,
     )
+    session.services.build = create_build_backend(session.config.build.backend)
     return session

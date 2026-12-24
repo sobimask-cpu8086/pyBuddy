@@ -190,6 +190,19 @@ def test_read_stopped_context_includes_symbols_and_logs() -> None:
     assert result["log_context"]["last_meaningful_line"] == "sensor init..."
 
 
+def test_read_stopped_context_rejects_running_target() -> None:
+    session = SessionState()
+    probe = _FakeBreakpointProbe()
+    probe.state = "running"
+    session.services.probe = probe
+
+    result = read_stopped_context(session)
+
+    assert result["status"] == "error"
+    assert result["state"] == "running"
+    assert "probe_halt" in result["summary"]
+
+
 def test_read_stopped_context_accepts_non_cortex_register_set() -> None:
     session = SessionState()
     session.services.probe = _FakeBreakpointProbe()

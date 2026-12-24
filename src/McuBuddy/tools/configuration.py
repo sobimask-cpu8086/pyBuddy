@@ -8,7 +8,7 @@ from ..chip_matcher import normalize_backend_name as _normalize_backend_name
 from ..config import ConnectAttempt, connect_attempts_to_dicts, get_builtin_profiles
 from ..device_patch_manager import list_supported_targets as _list_supported_targets
 from ..device_patch_manager import resolve_device_patch as _resolve_device_patch
-from ..session import SessionState, create_probe_backend
+from ..session import SessionState, create_build_backend, create_probe_backend
 from ..security_guards import ensure_file_allowed, runtime_config_for
 from ..tool_safety import DEFAULT_TOOL_NAMES
 
@@ -256,37 +256,95 @@ def configure_elf(
     session: SessionState,
     elf_path: str,
 ) -> dict:
-    """Set the path to the ELF/AXF file for symbol resolution."""
+    """Set the path to the ELF/AXF file for symbol resolution and load it now.
+
+    Loads symbols, line entries, locals, and CFI eagerly so subsequent
+    tools (read_stopped_context, backtrace, symbol read/write) resolve
+    without an extra elf_load call.
+    """
     base = _configured_project_directory(session)
     elf_path = str(_absolute_path(elf_path, base=base))
     if blocked := ensure_file_allowed(runtime_config_for(session), elf_path):
         return blocked
     session.config.elf.path = elf_path
+    try:
+        load_result = session.services.elf.load(elf_path)
+    except Exception as exc:
+        return {
+            "status": "error",
+            "summary": f"ELF path set to {elf_path}, but loading failed: {exc}",
+            "elf": session.config.elf.model_dump(),
+        }
     return {
         "status": "ok",
-        "summary": f"ELF path set to {elf_path}.",
+        "summary": (
+            f"ELF loaded from {elf_path}: {load_result['symbol_count']} symbol(s), "
+            f"{load_result['line_entry_count']} line entry(ies), "
+            f"{load_result['func_with_locals']} function(s) with locals."
+        ),
         "elf": session.config.elf.model_dump(),
+        "symbol_count": load_result["symbol_count"],
+        "line_entry_count": load_result["line_entry_count"],
+        "func_with_locals": load_result["func_with_locals"],
+        "cfi_entries": load_result["cfi_entries"],
     }
+
+
+SUPPORTED_BUILD_BACKENDS = ("keil_uv4", "iar")
+
+_BUILD_BACKEND_RULES = {
+    # backend -> (project 文件扩展名元组, build_path 字段说明)
+    "keil_uv4": ((".uvprojx", ".uvproj"), "UV4.exe"),
+    "iar": ((".eww", ".ewp"), "IarBuild.exe"),
+}
 
 
 def configure_build(
     session: SessionState,
-    uv4_path: str | None = None,
+    backend: str | None = None,
+    build_path: str | None = None,
     project_path: str | None = None,
     target_name: str | None = None,
     build_log_path: str | None = None,
     flash_log_path: str | None = None,
 ) -> dict:
-    """Set Keil UV4 build/flash parameters.
+    """Set build/flash parameters for the selected build backend.
 
-    Note: build_project and flash_firmware currently require Keil UV4.
-    This tool is only needed if you use those features.
+    backend: "keil_uv4" or "iar". None keeps the currently configured backend.
+    build_path: toolchain executable path (Keil: UV4.exe / IAR: IarBuild.exe).
+    project_path: IDE project file (.uvprojx/.uvproj or .eww/.ewp).
+    target_name: build configuration name inside the project
+    (Keil target / IAR configuration), e.g. "Debug" or "Release".
     """
+    effective_backend = backend or session.config.build.backend
+    if effective_backend not in SUPPORTED_BUILD_BACKENDS:
+        return {
+            "status": "error",
+            "summary": f"Unknown build backend: {effective_backend}",
+            "supported_backends": list(SUPPORTED_BUILD_BACKENDS),
+        }
+
     if project_path is not None:
-        session.config.build.project_path = str(_absolute_path(project_path))
+        resolved_project = str(_absolute_path(project_path))
+        allowed_exts = _BUILD_BACKEND_RULES[effective_backend][0]
+        if not resolved_project.lower().endswith(allowed_exts):
+            return {
+                "status": "error",
+                "summary": (
+                    f"backend '{effective_backend}' expects a project file ending in "
+                    f"{', '.join(allowed_exts)}, got: {resolved_project}"
+                ),
+            }
+        session.config.build.project_path = resolved_project
     project_dir = _configured_project_directory(session)
-    if uv4_path is not None:
-        session.config.build.uv4_path = str(_absolute_path(uv4_path))
+
+    if backend is not None:
+        previous_backend = session.config.build.backend
+        session.config.build.backend = backend
+        if backend != previous_backend:
+            session.services.build = create_build_backend(backend)
+    if build_path is not None:
+        session.config.build.build_path = str(_absolute_path(build_path))
     if target_name is not None:
         session.config.build.target_name = target_name
     if build_log_path is not None:
@@ -295,8 +353,61 @@ def configure_build(
         session.config.build.flash_log_path = str(_absolute_path(flash_log_path, base=project_dir))
     return {
         "status": "ok",
-        "summary": "Updated Keil UV4 build configuration.",
+        "summary": f"Updated build configuration (backend: {session.config.build.backend}).",
         "build": session.config.build.model_dump(),
+    }
+
+
+def build_config_status(session: SessionState) -> dict:
+    """Report whether the build backend is configured, or what the user must supply."""
+    build = session.config.build
+    if build.backend not in SUPPORTED_BUILD_BACKENDS:
+        return {
+            "status": "needs_input",
+            "summary": "Build backend has not been configured.",
+            "missing": ["backend", "build_path", "project_path", "target_name"],
+            "options": list(SUPPORTED_BUILD_BACKENDS),
+            "field_notes": {
+                "backend": "Which IDE builds the firmware: keil_uv4 (Keil MDK) or iar (IAR EWARM).",
+                "build_path": "Full path to the toolchain command-line builder: UV4.exe for Keil, IarBuild.exe for IAR.",
+                "project_path": "Path to the IDE project file: .uvprojx/.uvproj for Keil, .eww/.ewp for IAR.",
+                "target_name": "The build configuration name defined inside the IDE project (Keil target or IAR configuration), e.g. 'Debug' or 'Release'. Ask the user to open the project's target/configuration list and pick one.",
+            },
+            "hint": (
+                "Ask the user which build toolchain the project uses "
+                "(keil_uv4 or iar), then call configure_build with backend, "
+                "build_path, project_path and target_name. Explain field meanings "
+                "from field_notes when asking — do not assume the user knows IDE jargon."
+            ),
+        }
+    expected_exts, tool_exe_hint = _BUILD_BACKEND_RULES[build.backend]
+    missing: list[str] = []
+    if not build.build_path:
+        missing.append("build_path")
+    if not build.project_path:
+        missing.append("project_path")
+    elif not build.project_path.lower().endswith(expected_exts):
+        missing.append(f"project_path must end with {', '.join(expected_exts)} for backend '{build.backend}'")
+    if not build.target_name:
+        missing.append("target_name")
+    if missing:
+        return {
+            "status": "needs_input",
+            "summary": f"Build backend '{build.backend}' is selected but configuration is incomplete.",
+            "missing": missing,
+            "field_notes": {
+                "build_path": f"Full path to the toolchain command-line builder: {tool_exe_hint}.",
+                "project_path": f"Path to the IDE project file ({', '.join(expected_exts)}).",
+                "target_name": "The build configuration name defined inside the IDE project (Keil target or IAR configuration), e.g. 'Debug' or 'Release'.",
+            },
+            "hint": f"build_path should point to {tool_exe_hint}. Ask the user, then call configure_build.",
+        }
+    return {
+        "status": "ok",
+        "backend": build.backend,
+        "build_path": build.build_path,
+        "project_path": build.project_path,
+        "target_name": build.target_name,
     }
 
 

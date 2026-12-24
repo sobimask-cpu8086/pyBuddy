@@ -47,7 +47,7 @@ def configure_keil_project(
     session: SessionState,
     root: str | None = None,
     project_path: str | None = None,
-    uv4_path: str | None = None,
+    build_path: str | None = None,
     target_name: str | None = None,
     elf_path: str | None = None,
     build_log_path: str | None = None,
@@ -82,7 +82,8 @@ def configure_keil_project(
 
     build_result = configure_build(
         session,
-        uv4_path=uv4_path,
+        backend="keil_uv4",
+        build_path=build_path,
         project_path=project_path,
         target_name=selected_target,
         build_log_path=build_log_path,
@@ -93,8 +94,8 @@ def configure_keil_project(
         elf_result = configure_elf(session, selected_elf)
 
     missing = []
-    if uv4_path is None and not session.config.build.uv4_path:
-        missing.append("uv4_path")
+    if build_path is None and not session.config.build.build_path:
+        missing.append("build_path")
     if selected_target is None:
         missing.append("target_name")
     if selected_elf is None:

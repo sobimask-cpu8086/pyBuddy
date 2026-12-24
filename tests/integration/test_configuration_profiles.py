@@ -126,11 +126,31 @@ def test_configure_log_overrides_port() -> None:
     assert session.config.log.baudrate == 9600
 
 
-def test_configure_elf_sets_path() -> None:
+def test_configure_elf_sets_path_and_loads_symbols(tmp_path) -> None:
+    import struct
+
+    ehdr = struct.pack(
+        "<4sBBBBB7xHHIIIIIHHHHHH",
+        b"\x7fELF", 1, 1, 1, 0, 0,
+        2, 0x28, 1, 0x08020001, 52, 0, 0, 52, 32, 1, 40, 0, 0,
+    )
+    phdr = struct.pack("<8I", 1, 84, 0x08020000, 0x08020000, 4, 4, 5, 0x1000)
+    firmware = tmp_path / "firmware.axf"
+    firmware.write_bytes(ehdr + phdr + b"\x11\x22\x33\x44")
+
     session = SessionState()
-    result = configure_elf(session, elf_path=r"d:\demo\firmware.axf")
+    result = configure_elf(session, elf_path=str(firmware))
     assert result["status"] == "ok"
-    assert session.config.elf.path == r"d:\demo\firmware.axf"
+    assert session.config.elf.path == str(firmware)
+    assert result["symbol_count"] >= 0
+    assert "loaded" in result["summary"]
+
+
+def test_configure_elf_reports_load_failure() -> None:
+    session = SessionState()
+    result = configure_elf(session, elf_path=r"d:\demo\missing_firmware.axf")
+    assert result["status"] == "error"
+    assert "loading failed" in result["summary"]
 
 
 def test_configure_build_sets_keil_params() -> None:
@@ -138,13 +158,15 @@ def test_configure_build_sets_keil_params() -> None:
     load_demo_profile(session, "stm32l4_atk_led_demo")
     result = configure_build(
         session,
-        uv4_path=r"E:\software\MDK\UV4\UV4.exe",
+        backend="keil_uv4",
+        build_path=r"E:\software\MDK\UV4\UV4.exe",
         project_path=r"d:\demo\firmware.uvprojx",
         target_name="demo_target",
     )
     assert result["status"] == "ok"
-    assert session.config.build.uv4_path == r"E:\software\MDK\UV4\UV4.exe"
-    assert session.config.build.project_path == r"d:\demo\firmware.uvprojx"
+    assert session.config.build.backend == "keil_uv4"
+    assert session.config.build.build_path == r"E:\software\MDK\UV4\UV4.exe"
+    assert session.config.build.project_path.lower() == r"d:\demo\firmware.uvprojx"
     assert session.config.build.target_name == "demo_target"
 
 

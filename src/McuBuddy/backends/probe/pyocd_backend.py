@@ -6,6 +6,7 @@ from typing import Any
 from ...errors import BackendUnavailableError
 from ...pack_manager import discover_pack_paths
 from .base import ProbeBackend, ProbeCapability
+from .flash_file import FlashFileSegmentsMixin
 
 try:
     from pyocd.core.helpers import ConnectHelper
@@ -19,7 +20,7 @@ def _discover_default_pack_paths(target: str) -> list[str]:
     return discover_pack_paths(target)
 
 
-class PyOcdProbeBackend(ProbeBackend):
+class PyOcdProbeBackend(FlashFileSegmentsMixin, ProbeBackend):
     """Minimal pyOCD probe backend for v0.1."""
 
     CAPABILITIES = ProbeBackend.CAPABILITIES | {

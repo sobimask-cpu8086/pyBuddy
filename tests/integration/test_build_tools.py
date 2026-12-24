@@ -10,12 +10,19 @@ class _FakeBuildRuntime:
     def __init__(self) -> None:
         self.calls = []
 
-    def build(self, build: BuildConfig, elf: ElfConfig, timeout_seconds: int = 120) -> dict:
-        self.calls.append(("build", build, elf, timeout_seconds))
+    def build(
+        self,
+        build: BuildConfig,
+        elf: ElfConfig,
+        timeout_seconds: int = 120,
+        build_mode: str = "incremental",
+    ) -> dict:
+        self.calls.append(("build", build, elf, timeout_seconds, build_mode))
         return {
             "status": "ok",
             "summary": "fake build ok",
             "firmware": {"path": elf.path},
+            "build_mode": build_mode,
         }
 
     def flash(self, build: BuildConfig, elf: ElfConfig, timeout_seconds: int = 120) -> dict:
@@ -29,7 +36,8 @@ class _FakeBuildRuntime:
 
 def test_build_project_uses_runtime_config() -> None:
     session = SessionState()
-    session.config.build.uv4_path = r"E:\software\MDK\UV4\UV4.exe"
+    session.config.build.backend = "keil_uv4"
+    session.config.build.build_path = r"E:\software\MDK\UV4\UV4.exe"
     session.config.build.project_path = r"d:\demo\app.uvprojx"
     session.config.build.target_name = "demo_target"
     session.config.elf.path = r"d:\demo\app.axf"
@@ -42,6 +50,21 @@ def test_build_project_uses_runtime_config() -> None:
     assert session.services.build.calls[0][1].target_name == "demo_target"
     assert session.services.build.calls[0][2].path == r"d:\demo\app.axf"
     assert session.services.build.calls[0][3] == 33
+    assert session.services.build.calls[0][4] == "incremental"
+
+
+def test_build_project_passes_full_mode_through() -> None:
+    session = SessionState()
+    session.config.build.backend = "keil_uv4"
+    session.config.build.build_path = r"E:\software\MDK\UV4\UV4.exe"
+    session.config.build.project_path = r"d:\demo\app.uvprojx"
+    session.config.build.target_name = "demo_target"
+    session.services.build = _FakeBuildRuntime()
+
+    result = build_project(session, build_mode="full")
+
+    assert result["status"] == "ok"
+    assert result["build_mode"] == "full"
 
 
 def test_flash_firmware_requires_confirmation_before_runtime_call() -> None:
@@ -57,7 +80,8 @@ def test_flash_firmware_requires_confirmation_before_runtime_call() -> None:
 
 def test_flash_firmware_uses_runtime_config_when_confirmed() -> None:
     session = SessionState()
-    session.config.build.uv4_path = r"E:\software\MDK\UV4\UV4.exe"
+    session.config.build.backend = "keil_uv4"
+    session.config.build.build_path = r"E:\software\MDK\UV4\UV4.exe"
     session.config.build.project_path = r"d:\demo\app.uvprojx"
     session.config.build.target_name = "demo_target"
     session.config.elf.path = r"d:\demo\app.axf"
@@ -73,7 +97,7 @@ def test_flash_firmware_uses_runtime_config_when_confirmed() -> None:
 
 
 def test_keil_build_runtime_collects_firmware_info(tmp_path: Path) -> None:
-    from McuBuddy.build_runtime import KeilBuildRuntime
+    from McuBuddy.build_runtime_keil import KeilBuildRuntime
 
     axf = tmp_path / "demo.axf"
     axf.write_bytes(b"demo")
@@ -89,7 +113,7 @@ def test_keil_build_runtime_collects_firmware_info(tmp_path: Path) -> None:
 
 
 def test_keil_build_runtime_resolves_log_path_to_existing_output_dir(tmp_path: Path) -> None:
-    from McuBuddy.build_runtime import KeilBuildRuntime
+    from McuBuddy.build_runtime_keil import KeilBuildRuntime
 
     project_dir = tmp_path / "MDK-ARM"
     objects_dir = project_dir / "Objects"
@@ -103,7 +127,7 @@ def test_keil_build_runtime_resolves_log_path_to_existing_output_dir(tmp_path: P
 
 
 def test_keil_build_runtime_creates_configured_log_parent(tmp_path: Path) -> None:
-    from McuBuddy.build_runtime import KeilBuildRuntime
+    from McuBuddy.build_runtime_keil import KeilBuildRuntime
 
     project_path = tmp_path / "MDK-ARM" / "Demo.uvprojx"
     project_path.parent.mkdir()
@@ -131,7 +155,12 @@ def test_configure_build_resolves_logs_against_explicit_project(tmp_path, monkey
     monkeypatch.chdir(elsewhere)
     session = SessionState()
 
-    configure_build(session, project_path=str(project), build_log_path="logs/build.log")
+    configure_build(
+        session,
+        backend="keil_uv4",
+        project_path=str(project),
+        build_log_path="logs/build.log",
+    )
 
     assert session.config.build.project_path == str(project.resolve())
     assert session.config.build.build_log_path == str(project.parent / "logs" / "build.log")
@@ -141,7 +170,7 @@ def test_keil_build_rejects_stale_success_log_when_command_fails(
     tmp_path: Path,
     monkeypatch,
 ) -> None:
-    from McuBuddy.build_runtime import KeilBuildRuntime
+    from McuBuddy.build_runtime_keil import KeilBuildRuntime
 
     build, elf = _keil_runtime_config(tmp_path, "build.log")
     log_path = Path(build.build_log_path or "")
@@ -158,11 +187,33 @@ def test_keil_build_rejects_stale_success_log_when_command_fails(
     assert not log_path.exists()
 
 
+def test_keil_build_flags_map_build_mode(tmp_path: Path, monkeypatch) -> None:
+    from McuBuddy.build_runtime_keil import KeilBuildRuntime
+
+    build, elf = _keil_runtime_config(tmp_path, "build.log")
+    captured: dict = {}
+
+    def run(command, **kwargs):
+        captured["command"] = command
+        Path(command[-1]).write_text("0 Error(s)", encoding="utf-8")
+        return subprocess.CompletedProcess(command, 0, "", "")
+
+    monkeypatch.setattr(subprocess, "run", run)
+
+    incremental = KeilBuildRuntime().build(build, elf)
+    full = KeilBuildRuntime().build(build, elf, build_mode="full")
+
+    assert incremental["build_mode"] == "incremental"
+    assert incremental["command"][1] == "-b"
+    assert full["build_mode"] == "full"
+    assert full["command"][1] == "-r"
+
+
 def test_keil_flash_rejects_stale_success_log_when_command_fails(
     tmp_path: Path,
     monkeypatch,
 ) -> None:
-    from McuBuddy.build_runtime import KeilBuildRuntime
+    from McuBuddy.build_runtime_keil import KeilBuildRuntime
 
     build, elf = _keil_runtime_config(tmp_path, "flash.log")
     log_path = Path(build.flash_log_path or "")
@@ -183,7 +234,7 @@ def test_keil_build_accepts_success_markers_from_fresh_log(
     tmp_path: Path,
     monkeypatch,
 ) -> None:
-    from McuBuddy.build_runtime import KeilBuildRuntime
+    from McuBuddy.build_runtime_keil import KeilBuildRuntime
 
     build, elf = _keil_runtime_config(tmp_path, "build.log")
 
@@ -202,7 +253,7 @@ def test_keil_flash_accepts_success_markers_from_fresh_log(
     tmp_path: Path,
     monkeypatch,
 ) -> None:
-    from McuBuddy.build_runtime import KeilBuildRuntime
+    from McuBuddy.build_runtime_keil import KeilBuildRuntime
 
     build, elf = _keil_runtime_config(tmp_path, "flash.log")
 
@@ -224,7 +275,7 @@ def _keil_runtime_config(tmp_path: Path, log_name: str) -> tuple[BuildConfig, El
     project_path.write_text("", encoding="utf-8")
     log_path = tmp_path / log_name
     build = BuildConfig(
-        uv4_path=str(uv4_path),
+        build_path=str(uv4_path),
         project_path=str(project_path),
         target_name="test",
         build_log_path=str(log_path),

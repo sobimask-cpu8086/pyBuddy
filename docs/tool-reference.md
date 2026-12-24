@@ -6,7 +6,7 @@ scenario guidance in the [Project Guide](../PROJECT_GUIDE.md), and capability st
 
 ## Tool Profiles
 
-McuBuddy exposes the `core` profile with the 19-tool `default` toolset. Add comma-separated domains
+McuBuddy exposes the `core` profile with the 27-tool `default` toolset. Add comma-separated domains
 with `MCUBUDDY_TOOLSETS=probe,diagnose`. Supported toolsets are `default`, `probe`, `diagnose`,
 `build_flash`, `rtos`, `logs`, and `experimental`. Select the required domains with
 `MCUBUDDY_TOOLSETS`; there is no aggregate compatibility profile for the
@@ -16,6 +16,7 @@ Core tools:
 
 - `doctor`
 - `first_contact`
+- `get_runtime_config`
 - `inspect_project_memory`
 - `write_project_memory`
 - `list_tool_safety`
@@ -25,10 +26,18 @@ Core tools:
 - `get_target_info`
 - `list_connected_probes`
 - `configure_probe`
+- `configure_build`
 - `configure_elf`
 - `elf_load`
 - `svd_load`
 - `probe_connect`
+- `probe_halt`
+- `probe_resume`
+- `probe_reset`
+- `continue_target`
+- `build_project`
+- `flash_firmware`
+- `flash_image`
 - `disconnect_all`
 - `finish_debug_session`
 - `read_stopped_context`
@@ -144,9 +153,13 @@ Runtime configuration and target preflight:
 `program_flash(address, data, verify=True, confirm=False)` is a low-level write operation. It
 does not erase Flash first; only use it when the destination range is already erased.
 
-`flash_image(path, address, erase_mode="sector", verify=True, reset_after=True, confirm=False)`
-reads a raw binary from an allowed host path, erases the affected sectors (or the whole chip with
-`erase_mode="chip"`), programs it, verifies it, and optionally resets the target. Both Flash erase
+`flash_image(path, address=None, erase_mode="sector", verify=True, reset_after=True, confirm=False)`
+flashes a firmware image in one transaction: a single erase pass over the merged load ranges
+(or the whole chip with `erase_mode="chip"`), per-segment programming, verification, and an
+optional reset. ELF-family images (.elf/.axf/.out) are parsed with pyelftools; load addresses
+come from the image's program headers (p_paddr LMA) and `address` is ignored. For a raw .bin,
+`address` is REQUIRED and must be the project's link base address (e.g. the vector-table
+address from the linker configuration). Intel HEX (.hex) is not supported yet. Both Flash erase
 and programming must be enabled, and this persistent operation requires `confirm=True`.
 
 ## ELF And DWARF

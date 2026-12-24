@@ -50,7 +50,7 @@ def test_configure_keil_project_sets_build_and_elf_from_discovery(tmp_path: Path
     result = configure_keil_project(
         session,
         root=str(tmp_path),
-        uv4_path=r"C:\Keil_v5\UV4\UV4.exe",
+        build_path=r"C:\Keil_v5\UV4\UV4.exe",
     )
 
     assert result["status"] == "ok"

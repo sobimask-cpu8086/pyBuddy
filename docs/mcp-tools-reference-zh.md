@@ -21,7 +21,7 @@
 | 工具 | 配置 | 安全级别 | 主要参数 | 中文说明 |
 |---|---|---|---|---|
 | `doctor` | `core` | `read-only` | 无 | 检查 Python 依赖、MCP、探针、目标包和运行配置，生成只读环境体检报告。 |
-| `first_contact` | `core` | `execution-changing` | `target`, `backend`, `unique_id`, `elf_path` | 执行首次板卡接入流程，连接并读取最小状态，然后给出下一步建议。 |
+| `first_contact` | `core` | `execution-changing` | `target`, `backend`, `unique_id`, `elf_path` | 执行首次板卡接入流程，连接并读取最小状态，同时检查构建工具配置（未配置时返回 `needs_input` 引导通过 `configure_build` 补齐），然后给出下一步建议。 |
 | `get_runtime_config` | `core` | `read-only` | 无 | 返回当前探针、日志、ELF、构建、Flash和安全限制配置。 |
 | `inspect_project_memory` | `core` | `read-only` | `target_root`, `current_root`, `max_depth` | 读取目标固件项目的持久记忆；缺失时只生成待确认的初始化建议。 |
 | `write_project_memory` | `core` | `persistent` | `target_root`, `content`, `confirm` | 在确认后的固件项目中创建或更新 McuBuddy 项目记忆。 |
@@ -36,10 +36,10 @@
 | `pack_install` | `core` | `persistent-destructive` | `target`, `destination`, `confirm` | 下载、校验并安装受信任的 CMSIS-Pack。 |
 | `configure_probe` | `core` | `session-changing` | `target`, `unique_id`, `backend`, `pack_paths` | 设置探针后端、目标、探针ID、设备包和连接尝试策略。 |
 | `configure_log` | `core` | `session-changing` | `uart_port`, `uart_baudrate` | 设置 UART 日志端口和波特率。 |
-| `configure_elf` | `core` | `session-changing` | `elf_path` | 设置后续符号解析和 Flash 比较使用的 ELF/AXF 路径。 |
-| `configure_build` | `toolset-required` | `session-changing` | `uv4_path`, `project_path`, `target_name` | 设置 Keil UV4、工程目标及构建和下载日志路径。 |
+| `configure_elf` | `core` | `session-changing` | `elf_path` | 设置并**立即加载** ELF/AXF（符号、行号、局部变量、CFI）；返回值带 `symbol_count`/`line_entry_count` 可确认调试信息生效，解析失败返回结构化错误。 |
+| `configure_build` | `core` | `session-changing` | `backend`, `build_path`, `project_path`, `target_name` | 设置构建后端（`keil_uv4` 或 `iar`）、工具链可执行文件、工程目标及构建和下载日志路径。 |
 | `discover_keil_projects` | `core` | `read-only` | `root`, `max_depth` | 在目录中查找 Keil 工程、目标和可能的 AXF/ELF 输出。 |
-| `configure_keil_project` | `core` | `session-changing` | `root`, `project_path`, `uv4_path`, `target_name` | 从工程路径或搜索根目录自动配置 Keil 构建和 ELF。 |
+| `configure_keil_project` | `core` | `session-changing` | `root`, `project_path`, `build_path`, `target_name` | 从工程路径或搜索根目录自动配置 Keil 构建和 ELF。 |
 | `connect_with_config` | `toolset-required` | `connection-changing` | 无 | 使用当前会话配置连接探针及相关调试资源。 |
 | `disconnect_all` | `core` | `connection-changing` | 无 | 关闭探针、日志和辅助服务等当前会话连接。 |
 | `finish_debug_session` | `core` | `execution-changing` | 无 | 执行已登记的执行器停止命令，清除断点，复位并恢复目标运行，然后断开调试资源。 |
@@ -55,7 +55,7 @@
 | `probe_resume` | `core` | `execution-changing` | 无 | 从当前位置恢复目标运行。 |
 | `probe_reset` | `core` | `execution-changing` | `halt` | 复位目标，可选择复位后立即暂停。 |
 | `probe_step` | `toolset-required` | `execution-changing` | 无 | 执行一条机器指令并返回新的PC和符号。 |
-| `continue_target` | `toolset-required` | `execution-changing` | `timeout_seconds`, `poll_interval_ms` | 恢复目标执行，并按超时和轮询设置等待。 |
+| `continue_target` | `core` | `execution-changing` | `timeout_seconds`, `poll_interval_ms` | 恢复目标执行，并按超时和轮询设置等待；停机后回报停止状态与符号化 PC。 |
 | `probe_continue_until` | `toolset-required` | `execution-changing` | `address`, `condition_*`, `max_hits` | 运行到地址，可结合符号或寄存器条件过滤命中。 |
 | `step_n_instructions` | `toolset-required` | `execution-changing` | `count` | 连续执行指定数量的汇编指令并记录PC轨迹。 |
 | `source_step` | `toolset-required` | `execution-changing` | 无 | 持续执行指令直到源代码行发生变化。 |
@@ -82,7 +82,7 @@
 
 | 工具 | 配置 | 安全级别 | 主要参数 | 中文说明 |
 |---|---|---|---|---|
-| `read_stopped_context` | `core` | `read-only` | `include_fault_registers`, `include_logs`, `resolve_symbols` | 在已暂停状态下汇总PC、LR、SP、故障寄存器、符号和可选日志。 |
+| `read_stopped_context` | `core` | `read-only` | `include_fault_registers`, `include_logs`, `resolve_symbols` | 在已暂停状态下汇总PC、LR、SP、故障寄存器、符号和可选日志；目标运行中调用会返回结构化错误并提示先 `probe_halt`。 |
 | `probe_read_registers` | `toolset-required` | `read-only` | 无 | 读取目标CPU通用寄存器。 |
 | `probe_read_fpu_registers` | `toolset-required` | `read-only` | 无 | 读取支持FPU的目标浮点寄存器和状态。 |
 | `probe_read_mpu_regions` | `toolset-required` | `state-changing` | `confirm` | 读取MPU区域配置；部分后端可能需要暂时改变调试状态。 |
@@ -118,11 +118,11 @@
 
 | 工具 | 配置 | 安全级别 | 主要参数 | 中文说明 |
 |---|---|---|---|---|
-| `build_project` | `core` | `host-process` | `timeout_seconds` | 使用已配置的Keil UV4目标执行构建并解析结果。 |
-| `flash_firmware` | `core` | `persistent-destructive` | `timeout_seconds`, `confirm` | 调用已配置的Keil下载流程写入固件。 |
+| `build_project` | `core` | `host-process` | `timeout_seconds`, `build_mode` | 使用已配置的构建后端（Keil UV4 或 IAR IarBuild）执行构建并解析结果。`build_mode` 默认 `incremental`（IAR `-make` / Keil `-b`，仅编译变更源文件）；`full` 强制全量重编（IAR `-build` / Keil `-r`）——工具链或配置变更后、怀疑产物过期、发布前或用户明确要求时使用。全量重编（如 IAR 数百文件）建议 `timeout_seconds>=900`。 |
+| `flash_firmware` | `core` | `persistent-destructive` | `timeout_seconds`, `confirm` | 调用已配置后端的下载流程写入固件（仅 Keil 提供；IAR 后端会返回引导走 `flash_image` 通过探针后端烧录）。 |
 | `erase_flash` | `toolset-required` | `persistent-destructive` | `start_address`, `end_address`, `chip_erase`, `confirm` | 擦除指定Flash范围或整片Flash。 |
 | `program_flash` | `toolset-required` | `persistent-destructive` | `address`, `data`, `verify`, `confirm` | 把原始字节写入已擦除的Flash区域，可随后校验。 |
-| `flash_image` | `core` | `persistent-destructive` | `path`, `address`, `erase_mode`, `verify`, `confirm` | 对二进制文件执行擦除、编程、校验和可选复位的一体化流程。 |
+| `flash_image` | `core` | `persistent-destructive` | `path`, `address`（可选）, `erase_mode`, `verify`, `confirm` | 对镜像文件执行一次擦除（合并连续地址区间）、逐段编程、逐段校验和可选复位的一体化流程。ELF 族镜像（.elf/.axf/.out）用 pyelftools 解析 program headers（p_paddr LMA）自带加载地址，`address` 被忽略；裸 `.bin` 必须提供工程链接基址（如向量表地址），工具不会猜测。`.hex` 暂不支持。 |
 | `verify_flash` | `toolset-required` | `read-only` | `address`, `data` | 比较目标Flash内容与期望原始字节。 |
 | `compare_elf_to_flash` | `core` | `read-only` | 无 | 比较ELF全部可加载段与目标实际存储内容。 |
 

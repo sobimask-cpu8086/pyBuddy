@@ -7,7 +7,7 @@ def test_runtime_config_explains_how_to_enable_probe_debug_tools() -> None:
 
     result = get_runtime_config(session)
 
-    assert result["tool_surface"]["default_tool_count"] == 19
+    assert result["tool_surface"]["default_tool_count"] == 27
     assert result["tool_surface"]["selected_toolsets"] == []
     assert result["tool_surface"]["restart_required"] is True
     assert "MCUBUDDY_TOOLSETS=probe" in result["tool_surface"]["debug_tool_hint"]

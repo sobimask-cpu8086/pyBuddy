@@ -8,6 +8,7 @@ from typing import Any
 
 from ...errors import BackendUnavailableError
 from .base import ProbeBackend, ProbeCapability
+from .flash_file import FlashFileSegmentsMixin
 
 try:  # pragma: no cover - import availability depends on local environment
     import pylink
@@ -17,13 +18,14 @@ except ImportError:  # pragma: no cover
     pylink_library = None
 
 
-class JLinkProbeBackend(ProbeBackend):
+class JLinkProbeBackend(FlashFileSegmentsMixin, ProbeBackend):
     """Minimal J-Link probe backend built on top of pylink-square."""
 
     CAPABILITIES = ProbeBackend.CAPABILITIES | {
         ProbeCapability.WATCHPOINTS,
         ProbeCapability.FPU_REGISTERS,
         ProbeCapability.FLASH,
+        ProbeCapability.FLASH_IMAGE,
         ProbeCapability.RTT_READ,
         ProbeCapability.DWT_CYCLE_COUNTER,
         ProbeCapability.SWO,
@@ -60,6 +62,15 @@ class JLinkProbeBackend(ProbeBackend):
 
     def set_connect_hints(self, hints: dict[str, Any]) -> None:
         self._connect_hints = dict(hints)
+
+    def _ensure_halted_for_flash(self) -> None:
+        """J-Link DLL flash operations require a halted target.
+
+        A free-running target makes flash writes (including the 0xFF sector
+        erase trick) fail with an unspecified error, so halt first.
+        """
+        if not self._jlink.halted():
+            self._jlink.halt()
 
     @classmethod
     def enumerate_probes(cls) -> list[dict[str, Any]]:
@@ -379,6 +390,7 @@ class JLinkProbeBackend(ProbeBackend):
     ) -> dict[str, Any]:
         self._require_connected()
         try:
+            self._ensure_halted_for_flash()
             if chip_erase:
                 self._jlink.erase()
                 return {
@@ -418,6 +430,7 @@ class JLinkProbeBackend(ProbeBackend):
     ) -> dict[str, Any]:
         self._require_connected()
         try:
+            self._ensure_halted_for_flash()
             if not data:
                 raise ValueError("data must not be empty.")
 
@@ -467,6 +480,65 @@ class JLinkProbeBackend(ProbeBackend):
                 "first_mismatch_address": None
                 if first_mismatch_address is None
                 else hex(first_mismatch_address),
+            }
+        except Exception as e:
+            return {"status": "error", "summary": str(e)}
+
+    def flash_image(
+        self,
+        address: int,
+        data: bytes,
+        erase_mode: str = "sector",
+        verify: bool = True,
+        reset_after: bool = True,
+    ) -> dict[str, Any]:
+        """Erase, program, verify, and optionally reset as one composed transaction."""
+        self._require_connected()
+        try:
+            if not data:
+                raise ValueError("data must not be empty.")
+            if erase_mode not in {"sector", "chip"}:
+                raise ValueError("erase_mode must be 'sector' or 'chip'.")
+
+            if erase_mode == "chip":
+                erase_result = self.erase_flash(chip_erase=True)
+            else:
+                erase_result = self.erase_flash(
+                    start_address=address,
+                    end_address=address + len(data),
+                )
+            if erase_result.get("status") != "ok":
+                return erase_result
+
+            program_result = self.program_flash(address, data, verify=False)
+            if program_result.get("status") != "ok":
+                return program_result
+
+            verified = False
+            if verify:
+                verify_result = self.verify_flash(address, data)
+                if verify_result["status"] != "ok" or not verify_result.get("match", False):
+                    return verify_result
+                verified = True
+
+            if reset_after:
+                reset_result = self.reset(halt=False)
+                if reset_result.get("status") != "ok":
+                    return reset_result
+
+            steps = ["erase", "program"] + (["verify"] if verified else []) + (["reset"] if reset_after else [])
+            return {
+                "status": "ok",
+                "summary": (
+                    f"Flashed {len(data)} byte(s) at {hex(address)}; "
+                    f"completed steps: {', '.join(steps)}."
+                ),
+                "address": hex(address),
+                "size": len(data),
+                "erase_mode": erase_mode,
+                "verify": verify,
+                "verified": verified,
+                "reset_after": reset_after,
             }
         except Exception as e:
             return {"status": "error", "summary": str(e)}

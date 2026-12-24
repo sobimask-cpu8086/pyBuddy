@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import struct
 from types import SimpleNamespace
 
 from McuBuddy.backends.probe.pyocd_backend import PyOcdProbeBackend
@@ -7,6 +8,17 @@ from McuBuddy.backends.probe.base import ProbeCapability
 from McuBuddy.config import RuntimeConfig
 from McuBuddy.tools import probe as probe_tools
 from McuBuddy.tools.probe import erase_flash, program_flash, verify_flash
+
+
+def _tiny_elf(payload: bytes, paddr: int = 0x08020000) -> bytes:
+    """Minimal ELF32 image with one PT_LOAD segment carrying payload."""
+    ehdr = struct.pack(
+        "<4sBBBBB7xHHIIIIIHHHHHH",
+        b"\x7fELF", 1, 1, 1, 0, 0,
+        2, 0x28, 1, 0x08020001, 52, 0, 0, 52, 32, 1, 40, 0, 0,
+    )
+    phdr = struct.pack("<8I", 1, 84, paddr, paddr, len(payload), len(payload), 5, 0x1000)
+    return ehdr + phdr + payload
 
 
 class _FakeFlash:
@@ -264,6 +276,54 @@ def test_flash_image_tool_reports_unsupported_backend_before_reading_file(tmp_pa
     assert result["status"] == "error"
     assert result["required_capability"] == "flash-image"
     assert result["backend"] == "jlink"
+
+
+def test_flash_image_tool_guards_elf_payload_not_file_size(tmp_path) -> None:
+    """ELF files carry debug info: the size guard must apply to loadable
+    bytes, not the file size (a 23MB IAR .out may flash <1MB)."""
+    firmware = tmp_path / "firmware.out"
+    payload = b"\x11\x22\x33\x44"
+    firmware.write_bytes(_tiny_elf(payload) + b"\x00" * 200)  # file size > payload
+    calls: list[dict] = []
+    probe = SimpleNamespace(
+        capabilities=frozenset({ProbeCapability.FLASH_IMAGE}),
+        flash_file=lambda path, **kwargs: calls.append({"path": path, **kwargs})
+        or {"status": "ok"},
+    )
+    config = RuntimeConfig()
+    config.flash.allow_erase = True
+    config.flash.allow_program = True
+    config.flash.max_binary_size = 100  # file (272B) exceeds it; payload (4B) does not
+    config.security.allowed_file_paths = [str(tmp_path)]
+    session = SimpleNamespace(services=SimpleNamespace(probe=probe), config=config)
+
+    result = probe_tools.flash_image(session, path=str(firmware), address=None, confirm=True)
+
+    assert result["status"] == "ok"
+    assert calls[0]["address"] is None
+    assert result["size"] == len(_tiny_elf(payload)) + 200
+
+
+def test_flash_image_tool_still_guards_bin_by_file_size(tmp_path) -> None:
+    firmware = tmp_path / "firmware.bin"
+    firmware.write_bytes(b"\x00" * 200)
+    probe = SimpleNamespace(
+        capabilities=frozenset({ProbeCapability.FLASH_IMAGE}),
+        flash_file=lambda path, **kwargs: {"status": "ok"},
+    )
+    config = RuntimeConfig()
+    config.flash.allow_erase = True
+    config.flash.allow_program = True
+    config.flash.max_binary_size = 100
+    config.security.allowed_file_paths = [str(tmp_path)]
+    session = SimpleNamespace(services=SimpleNamespace(probe=probe), config=config)
+
+    result = probe_tools.flash_image(
+        session, path=str(firmware), address=0x08020000, confirm=True
+    )
+
+    assert result["status"] == "error"
+    assert result["security"]["guard"] == "flash.max_binary_size"
 
 
 def test_backend_chip_erase_calls_flash_erase_all() -> None:

@@ -71,8 +71,8 @@ class ElfConfig(BaseModel):
 
 
 class BuildConfig(BaseModel):
-    backend: str = "keil_uv4"
-    uv4_path: str | None = None
+    backend: str | None = None  # None = 未配置，first_contact/build 时提示用户选择（keil_uv4 / iar）
+    build_path: str | None = None  # 构建工具可执行文件路径（Keil: UV4.exe / IAR: IarBuild.exe）
     project_path: str | None = None
     target_name: str | None = None
     build_log_path: str | None = None
@@ -349,7 +349,7 @@ def get_builtin_profiles() -> dict[str, DemoProfile]:
             ),
             build=BuildConfig(
                 backend="keil_uv4",
-                uv4_path=None,  # e.g. "C:/Keil_v5/UV4/UV4.exe"
+                build_path=None,  # e.g. "C:/Keil_v5/UV4/UV4.exe"                
                 project_path=None,  # e.g. "C:/project/USER/firmware.uvprojx"
                 target_name=None,  # Keil target name as shown in the project
             ),

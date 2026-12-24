@@ -132,7 +132,7 @@ class _HealthyBuildRuntime:
     def __init__(self) -> None:
         self.calls: list[str] = []
 
-    def build(self, build, elf, timeout_seconds: int = 120) -> dict:
+    def build(self, build, elf, timeout_seconds: int = 120, build_mode: str = "incremental") -> dict:
         self.calls.append("build")
         return {"status": "ok", "summary": "healthy mock build ok"}
 

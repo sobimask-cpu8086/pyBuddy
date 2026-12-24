@@ -1,0 +1,19 @@
+{
+  "id": "stm32h743ii-jlink-iar",
+  "board": "Fusion Board",
+  "mcu": "STM32H743II",
+  "backend": "iar",
+  "probe": "J-Link",
+  "status": "validated",
+  "validated_tools": [
+    "configure_build",
+    "build_project"
+  ],
+  "partial_tools": [
+    "flash_image"
+  ],
+  "limitations": [
+    "IarBuild supports build only; flashing goes through the jlink probe backend (flash_image).",
+    "flash_image over jlink now parses ELF-family images (pyelftools program headers, per-segment program with one merged erase pass); code-validated and pending a board-level confirmation on this target."
+  ]
+}

@@ -457,7 +457,9 @@ McuBuddy/
 | `backends/probe/` | 适配具体探针 SDK | 统一探针操作 | 目标硬件读数 |
 | `elf_manager.py` | 管理 ELF/AXF 与符号信息 | ELF/AXF 文件 | 符号、源码和 DWARF 数据 |
 | `svd_manager.py` | 管理 SVD 外设描述 | 芯片与 SVD | 寄存器和字段语义 |
-| `build_runtime.py` | 管理构建工具运行环境 | 工程与工具配置 | 构建执行上下文 |
+| `build_runtime_base.py` | 构建运行时共享助手（路径校验、日志、固件信息） | 工程与工具配置 | 公共助手 |
+| `build_runtime_keil.py` | Keil UV4 构建/下载运行时 | 工程与工具配置 | 构建执行上下文 |
+| `build_runtime_iar.py` | IAR IarBuild 构建运行时（仅构建，烧录走探针后端） | 工程与工具配置 | 构建执行上下文 |
 | `validation_records.py` | 管理硬件验证记录 | 板卡验证数据 | 可追踪能力证据 |
 | `skill_installer.py` | 安装 Skill 文件 | 目标客户端与路径 | Skill 目录副本 |
 

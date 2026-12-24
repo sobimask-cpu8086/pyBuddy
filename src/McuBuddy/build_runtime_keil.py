@@ -4,11 +4,11 @@ import subprocess
 from pathlib import Path
 from typing import Any
 
+from .build_runtime_base import BaseBuildRuntime
 from .config import BuildConfig, ElfConfig
-from .errors import ConfigurationError
 
 
-class KeilBuildRuntime:
+class KeilBuildRuntime(BaseBuildRuntime):
     """Minimal Keil UV4 batch build/flash runtime for Windows."""
 
     def build(
@@ -16,15 +16,17 @@ class KeilBuildRuntime:
         build: BuildConfig,
         elf: ElfConfig,
         timeout_seconds: int = 120,
+        build_mode: str = "incremental",
     ) -> dict[str, Any]:
-        uv4_path = self._require_path(build.uv4_path, "build.uv4_path")
+        uv4_path = self._require_path(build.build_path, "build.build_path")
         project_path = self._require_path(build.project_path, "build.project_path")
         target_name = self._require_value(build.target_name, "build.target_name")
         log_path = self._resolve_log_path(build.build_log_path, project_path, "McuBuddy_build.log")
 
+        # '-b' builds incrementally; '-r' forces a full rebuild of all sources.
         command = [
             str(uv4_path),
-            "-b",
+            self._resolve_build_flag(build_mode, "-b", "-r"),
             str(project_path),
             "-t",
             target_name,
@@ -35,12 +37,13 @@ class KeilBuildRuntime:
         log_path.unlink(missing_ok=True)
         completed = subprocess.run(command, capture_output=True, text=True, timeout=timeout_seconds)
         log_text = self._read_text_if_exists(log_path)
-        firmware = self._collect_firmware_info(elf.path)
+        firmware = self._collect_firmware_info(elf.path, str(project_path))
 
         build_ok = self._build_succeeded(completed.returncode, log_text)
         return {
             "status": "ok" if build_ok else "error",
             "summary": self._summarize_build(completed.returncode, log_text),
+            "build_mode": build_mode,
             "command": command,
             "returncode": completed.returncode,
             "build_log_path": str(log_path),
@@ -56,7 +59,7 @@ class KeilBuildRuntime:
         elf: ElfConfig,
         timeout_seconds: int = 120,
     ) -> dict[str, Any]:
-        uv4_path = self._require_path(build.uv4_path, "build.uv4_path")
+        uv4_path = self._require_path(build.build_path, "build.build_path")
         project_path = self._require_path(build.project_path, "build.project_path")
         target_name = self._require_value(build.target_name, "build.target_name")
         log_path = self._resolve_log_path(build.flash_log_path, project_path, "McuBuddy_flash.log")
@@ -73,7 +76,7 @@ class KeilBuildRuntime:
         log_path.unlink(missing_ok=True)
         completed = subprocess.run(command, capture_output=True, text=True, timeout=timeout_seconds)
         log_text = self._read_text_if_exists(log_path)
-        firmware = self._collect_firmware_info(elf.path)
+        firmware = self._collect_firmware_info(elf.path, str(project_path))
 
         flash_ok = self._flash_succeeded(completed.returncode, log_text)
         return {
@@ -87,18 +90,6 @@ class KeilBuildRuntime:
             "stdout": completed.stdout.strip(),
             "stderr": completed.stderr.strip(),
         }
-
-    @staticmethod
-    def _require_value(value: str | None, field_name: str) -> str:
-        if not value:
-            raise ConfigurationError(f"Missing required runtime configuration: {field_name}")
-        return value
-
-    def _require_path(self, value: str | None, field_name: str) -> Path:
-        path = Path(self._require_value(value, field_name))
-        if not path.exists():
-            raise ConfigurationError(f"Configured path does not exist for {field_name}: {path}")
-        return path
 
     @staticmethod
     def _resolve_log_path(configured: str | None, project_path: Path, fallback_name: str) -> Path:
@@ -118,12 +109,6 @@ class KeilBuildRuntime:
                 log_path = project_dir / fallback_name
         log_path.parent.mkdir(parents=True, exist_ok=True)
         return log_path
-
-    @staticmethod
-    def _read_text_if_exists(path: Path) -> str:
-        if not path.exists():
-            return ""
-        return path.read_text(encoding="utf-8", errors="replace")
 
     @staticmethod
     def _build_succeeded(returncode: int, log_text: str) -> bool:
@@ -148,21 +133,3 @@ class KeilBuildRuntime:
         if not log_text:
             return f"Keil batch flash finished with return code {returncode}, but no flash log was captured."
         return "Keil batch flash download reported errors."
-
-    @staticmethod
-    def _collect_firmware_info(elf_path: str | None) -> dict[str, Any] | None:
-        if not elf_path:
-            return None
-        axf_path = Path(elf_path)
-        if not axf_path.exists():
-            return {"path": str(axf_path), "exists": False}
-
-        hex_path = axf_path.with_suffix(".hex")
-        return {
-            "path": str(axf_path),
-            "exists": True,
-            "size_bytes": axf_path.stat().st_size,
-            "last_modified": axf_path.stat().st_mtime,
-            "hex_path": str(hex_path),
-            "hex_exists": hex_path.exists(),
-        }

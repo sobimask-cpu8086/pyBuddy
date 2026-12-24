@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from typing import Literal
+
 from ..mcp_execution import SessionToolRegistrar
 from ..mcp_execution import require_session_tool_registrar
 from ..session import SessionState
@@ -16,8 +18,20 @@ from ..tools.gdb_server import stop_jlink_gdb_server as _stop_jlink_gdb_server
 def register_build_debug_tools(registrar: SessionToolRegistrar, session: SessionState) -> None:
     require_session_tool_registrar(registrar)
     @registrar.tool()
-    async def build_project(timeout_seconds: int = 120) -> dict:
-        return _build_project(session, timeout_seconds=timeout_seconds)
+    async def build_project(
+        timeout_seconds: int = 120,
+        build_mode: Literal["incremental", "full"] = "incremental",
+    ) -> dict:
+        """Build the configured firmware project.
+
+        build_mode: 'incremental' (default) compiles only changed sources and
+        usually finishes in seconds; 'full' forces a clean rebuild — use it
+        after toolchain/config changes, when artifacts are suspected stale,
+        before releases, or when the user explicitly asks. A full IAR rebuild
+        of several hundred files takes minutes; pass timeout_seconds >= 900
+        for that case. The result includes build_mode and build_log_path.
+        """
+        return _build_project(session, timeout_seconds=timeout_seconds, build_mode=build_mode)
 
     @registrar.tool()
     async def flash_firmware(timeout_seconds: int = 120, confirm: bool = False) -> dict:

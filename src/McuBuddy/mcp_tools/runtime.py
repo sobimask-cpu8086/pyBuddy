@@ -162,21 +162,37 @@ def register_runtime_tools(registrar: SessionToolRegistrar, session: SessionStat
 
     @registrar.tool()
     async def configure_elf(elf_path: str) -> dict:
-        """Set the ELF/AXF file path for symbol resolution."""
+        """Set the ELF/AXF file path for symbol resolution and load it immediately.
+
+        Loads symbols, line entries, function locals, and CFI eagerly; the
+        result reports symbol_count/line_entry_count so you can verify the
+        debug info took effect. Fails with a structured error if the file
+        cannot be parsed.
+        """
         return _configure_elf(session, elf_path=elf_path)
 
     @registrar.tool()
     async def configure_build(
-        uv4_path: str | None = None,
+        backend: str | None = None,
+        build_path: str | None = None,
         project_path: str | None = None,
         target_name: str | None = None,
         build_log_path: str | None = None,
         flash_log_path: str | None = None,
     ) -> dict:
-        """Set Keil UV4 build/flash parameters. Only needed if using build_project or flash_firmware."""
+        """Set build/flash parameters for the selected build backend.
+
+        backend: "keil_uv4" (Keil UV4) or "iar" (IarBuild). None keeps the
+        current backend. build_path is the toolchain executable (Keil: UV4.exe,
+        IAR: IarBuild.exe). project_path is the IDE project file
+        (.uvprojx/.uvproj or .eww/.ewp). target_name is the build configuration
+        name defined inside that project (Keil target / IAR configuration),
+        e.g. "Debug" or "Release". Required before build_project / flash_firmware.
+        """
         return _configure_build(
             session,
-            uv4_path=uv4_path,
+            backend=backend,
+            build_path=build_path,
             project_path=project_path,
             target_name=target_name,
             build_log_path=build_log_path,
@@ -192,7 +208,7 @@ def register_runtime_tools(registrar: SessionToolRegistrar, session: SessionStat
     async def configure_keil_project(
         root: str | None = None,
         project_path: str | None = None,
-        uv4_path: str | None = None,
+        build_path: str | None = None,
         target_name: str | None = None,
         elf_path: str | None = None,
         build_log_path: str | None = None,
@@ -203,7 +219,7 @@ def register_runtime_tools(registrar: SessionToolRegistrar, session: SessionStat
             session,
             root=root,
             project_path=project_path,
-            uv4_path=uv4_path,
+            build_path=build_path,
             target_name=target_name,
             elf_path=elf_path,
             build_log_path=build_log_path,
@@ -253,7 +269,14 @@ def register_runtime_tools(registrar: SessionToolRegistrar, session: SessionStat
         pack_paths: list[str] | None = None,
         disconnect_after: bool = True,
     ) -> dict:
-        """Run the safest first board contact flow and suggest next debug tools."""
+        """Run the safest first board contact flow and suggest next debug tools.
+
+        Also checks build-toolchain readiness: when no build backend is
+        configured, the result contains build_setup.status == "needs_input".
+        In that case you MUST ask the user which toolchain they use
+        (keil_uv4 or iar), the toolchain executable path (build_path), the
+        project file (.uvprojx/.ewp) and target name, then call configure_build.
+        """
         return _first_contact(
             session,
             target=target,

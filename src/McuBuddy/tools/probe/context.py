@@ -10,8 +10,22 @@ def read_stopped_context(
     log_tail_lines: int = 20,
     resolve_symbols: bool = True,
 ) -> dict:
-    core = session.services.probe.read_core_registers()
-    fault = session.services.probe.read_fault_registers() if include_fault_registers else {}
+    probe = session.services.probe
+    state = probe.get_state()
+    if state == "running":
+        # Registers read while the core runs are meaningless (all zeroes on
+        # most backends); refuse instead of returning plausible-looking data.
+        return {
+            "status": "error",
+            "summary": (
+                "Target is running; stopped context is unavailable. "
+                "Call probe_halt first, then retry read_stopped_context."
+            ),
+            "state": state,
+        }
+
+    core = probe.read_core_registers()
+    fault = probe.read_fault_registers() if include_fault_registers else {}
 
     pc_symbol = None
     lr_symbol = None
@@ -32,7 +46,7 @@ def read_stopped_context(
     return {
         "status": "ok",
         "summary": "Read stopped target context.",
-        "state": session.services.probe.get_state(),
+        "state": state,
         "registers": {
             **{
                 name: hex(core[name])

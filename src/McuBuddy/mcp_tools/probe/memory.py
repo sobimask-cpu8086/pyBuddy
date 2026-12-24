@@ -55,17 +55,23 @@ def register_probe_memory_tools(registrar: SessionToolRegistrar, session: Sessio
     @registrar.tool()
     async def flash_image(
         path: str,
-        address: int,
+        address: int | None = None,
         erase_mode: Literal["sector", "chip"] = "sector",
         verify: bool = True,
         reset_after: bool = True,
         confirm: bool = False,
     ) -> dict:
-        """Flash a raw binary file with erase, program, verify, and optional reset.
+        """Flash a firmware image file: one erase pass, per-segment program, verify, optional reset.
 
-        path must be within security.allowed_file_paths when that allowlist is configured.
-        erase_mode accepts 'sector' (default) or 'chip'. This persistent operation requires
-        explicit confirmation and both flash erase and programming to be enabled.
+        Supports ELF-family images (.elf/.axf/.out): load addresses come from
+        the image itself (program-header LMA), so `address` is ignored — no
+        base-address guessing. For a raw .bin, `address` is REQUIRED and must
+        be the project's link base address (the vector-table address from the
+        linker configuration). .hex images are not supported yet.
+        path must be within security.allowed_file_paths when that allowlist is
+        configured. erase_mode accepts 'sector' (default) or 'chip'. This
+        persistent operation requires explicit confirmation and both flash
+        erase and programming to be enabled.
         """
         return probe_tools.flash_image(
             session,

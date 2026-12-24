@@ -7,7 +7,13 @@ from typing import Any
 
 from ..result import make_result, safety_info
 from ..session import SessionState
-from .configuration import configure_elf, configure_probe, describe_tool_surface, get_target_info
+from .configuration import (
+    build_config_status,
+    configure_elf,
+    configure_probe,
+    describe_tool_surface,
+    get_target_info,
+)
 from .probe import connect_probe, halt_target, list_connected_probes, read_stopped_context
 
 
@@ -111,17 +117,22 @@ def first_contact(
     smoke = board_smoke_test(session, disconnect_after=disconnect_after)
     evidence.append({"kind": "smoke_test", "result": smoke})
 
+    build_setup = build_config_status(session)
+    evidence.append({"kind": "build_setup", "result": build_setup})
+
     status = (
         "ok" if smoke.get("status") == "ok" and probe_config.get("status") == "ok" else "partial"
     )
     next_tools = ["read_stopped_context", "diagnose"]
+    if build_setup.get("status") == "needs_input":
+        next_tools.insert(0, "configure_build")
     if elf_path:
         next_tools.extend(["run_to_function", "backtrace"])
     next_tools.extend(["svd_load", "svd_read_peripheral"])
 
     return make_result(
         status=status,
-        summary=_first_contact_summary(status, target_info, smoke),
+        summary=_first_contact_summary(status, target_info, smoke, build_setup),
         evidence=evidence,
         next_tools=next_tools,
         safety=safety_info(
@@ -131,6 +142,7 @@ def first_contact(
         ),
         payload={
             "target_info": target_info,
+            "build_setup": build_setup,
             "config": session.config.model_dump(),
         },
     )
@@ -266,11 +278,21 @@ def _summarize(status: str, probe_count: int, errors: dict[str, str]) -> str:
     return "Board smoke test completed with issues: " + ", ".join(errors.keys()) + "."
 
 
-def _first_contact_summary(status: str, target_info: dict, smoke: dict) -> str:
+def _first_contact_summary(status: str, target_info: dict, smoke: dict, build_setup: dict) -> str:
     matched = target_info.get("matched_target") or target_info.get("target") or "target"
     if status == "ok":
-        return f"First contact succeeded for {matched}; board is reachable and basic state is readable."
-    return f"First contact completed with issues for {matched}: {smoke.get('summary', 'see evidence')}."
+        summary = f"First contact succeeded for {matched}; board is reachable and basic state is readable."
+    else:
+        summary = f"First contact completed with issues for {matched}: {smoke.get('summary', 'see evidence')}."
+    if build_setup.get("status") == "needs_input":
+        summary += (
+            " Build toolchain is NOT configured: ask the user which toolchain they use"
+            " (keil_uv4 or iar), the toolchain executable path, the project file"
+            " (.uvprojx/.uvproj or .eww/.ewp) and the build configuration name"
+            " (the target/configuration defined in the IDE project, e.g. Debug or Release),"
+            " then call configure_build."
+        )
+    return summary
 
 
 def _expected_packages(backend: str) -> list[str]:

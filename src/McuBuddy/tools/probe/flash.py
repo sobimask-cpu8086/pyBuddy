@@ -4,6 +4,11 @@ from pathlib import Path
 from typing import Literal
 
 from ...backends.probe.base import ProbeCapability, probe_supports
+from ...firmware_segments import (
+    BIN_ADDRESS_REQUIRED_MESSAGE,
+    detect_firmware_format,
+    load_firmware_image,
+)
 from ...session import SessionState
 from ...security_guards import (
     ensure_flash_erase_allowed,
@@ -64,13 +69,21 @@ def program_flash(
 def flash_image(
     session: SessionState,
     path: str,
-    address: int,
+    address: int | None = None,
     erase_mode: Literal["sector", "chip"] = "sector",
     verify: bool = True,
     reset_after: bool = True,
     confirm: bool = False,
 ) -> dict:
-    """Safely flash a raw binary file through one erase/program transaction."""
+    """Safely flash an image file: one erase pass, per-segment program, verify, reset.
+
+    General rule: for an ELF-family image (.elf/.axf/.out), load addresses come
+    from the image's program headers (p_paddr LMA) and `address` is ignored.
+    For a raw .bin, `address` is REQUIRED and must be the project's link base
+    address (e.g. the vector-table address from the project's linker
+    configuration) — the tool cannot guess it. Intel HEX (.hex) is not
+    supported yet.
+    """
     if blocked := require_tool_confirmation("flash_image", confirm):
         return blocked
 
@@ -93,11 +106,20 @@ def flash_image(
             raise ValueError(f"Firmware path is not a file: {image_path}")
         if blocked := ensure_file_allowed(config, image_path):
             return blocked
-        if blocked := ensure_file_size_allowed(config, image_path):
+        image_format = detect_firmware_format(image_path)
+        if image_format == "elf":
+            # ELF file size is dominated by debug info (DWARF); guard the
+            # actual flash payload — loadable segment bytes — instead.
+            image = load_firmware_image(image_path)
+            if blocked := ensure_flash_program_allowed(config, image.total_size):
+                return blocked
+        elif blocked := ensure_file_size_allowed(config, image_path):
             return blocked
         if image_path.stat().st_size == 0:
             raise ValueError("Firmware image must not be empty.")
         if callable(flash_file := getattr(session.services.probe, "flash_file", None)):
+            if image_format == "bin" and address is None:
+                raise ValueError(BIN_ADDRESS_REQUIRED_MESSAGE)
             result = flash_file(
                 str(image_path),
                 address=address,
@@ -106,6 +128,14 @@ def flash_image(
                 reset_after=reset_after,
             )
         else:
+            if image_format != "bin":
+                raise ValueError(
+                    f"The configured probe backend does not support "
+                    f"{image_format.upper()} file flashing; provide a raw .bin "
+                    "and its base address instead."
+                )
+            if address is None:
+                raise ValueError(BIN_ADDRESS_REQUIRED_MESSAGE)
             payload = image_path.read_bytes()
             result = session.services.probe.flash_image(
                 address=address,
