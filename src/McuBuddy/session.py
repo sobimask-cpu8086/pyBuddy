@@ -75,7 +75,10 @@ class SvdBackend(Protocol):
     def get_peripheral_registers(self, peripheral_name: str) -> dict[str, Any]: ...
 
     def read_peripheral_state(
-        self, peripheral_name: str, probe: ProbeBackend
+        self,
+        peripheral_name: str,
+        probe: ProbeBackend,
+        include_fields: bool = True,
     ) -> dict[str, Any]: ...
 
     def write_register(

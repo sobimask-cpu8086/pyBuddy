@@ -56,7 +56,9 @@ class _Log:
 class _Svd:
     is_loaded = True
 
-    def read_peripheral_state(self, peripheral_name: str, probe) -> dict:
+    def read_peripheral_state(
+        self, peripheral_name: str, probe, include_fields: bool = True
+    ) -> dict:
         if peripheral_name == "GPIOB":
             raise RuntimeError("register read failed")
         return {"status": "ok", "peripheral": peripheral_name}
