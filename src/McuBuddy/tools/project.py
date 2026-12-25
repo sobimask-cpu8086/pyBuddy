@@ -1,28 +1,45 @@
+"""Project discovery and configuration facade.
+
+Routes through a per-IDE backend (factory pattern, mirroring the build
+runtime structure): Keil MDK and IAR EWARM discovery/configuration live in
+``project_discovery_keil.py`` / ``project_discovery_iar.py`` and share the
+common flow in ``project_discovery_base.py``.
+"""
+
 from __future__ import annotations
 
-import re
 from pathlib import Path
-from typing import Any
-from xml.etree import ElementTree as ET
 
 from ..session import SessionState
-from .configuration import configure_build, configure_elf
+from .project_discovery_base import BaseProjectDiscovery
+from .project_discovery_iar import IarProjectDiscovery
+from .project_discovery_keil import KeilProjectDiscovery
 
-
-_TARGET_RE = re.compile(r"<TargetName>\s*([^<]+?)\s*</TargetName>", re.IGNORECASE)
-_DEVICE_RE = re.compile(r"<Device>\s*([^<]+?)\s*</Device>", re.IGNORECASE)
-_OUTPUT_RE = re.compile(r"<OutputName>\s*([^<]+?)\s*</OutputName>", re.IGNORECASE)
-_OUTPUT_DIR_RE = re.compile(r"<OutputDirectory>\s*([^<]+?)\s*</OutputDirectory>", re.IGNORECASE)
-_XML_FIELDS = {
-    "TargetName": "targets",
-    "Device": "devices",
-    "OutputName": "output_names",
-    "OutputDirectory": "output_dirs",
+_BACKEND_CLASSES: dict[str, type[BaseProjectDiscovery]] = {
+    "keil_uv4": KeilProjectDiscovery,
+    "iar": IarProjectDiscovery,
 }
 
 
-def discover_keil_projects(root: str, max_depth: int = 6) -> dict:
-    """Discover Keil MDK projects and likely firmware outputs under a directory."""
+def create_project_backend(backend: str) -> BaseProjectDiscovery:
+    """Factory: build the discovery backend for an IDE (keil_uv4 / iar)."""
+    try:
+        return _BACKEND_CLASSES[backend]()
+    except KeyError:
+        raise ValueError(f"Unsupported project backend '{backend}'. Use keil_uv4 or iar.")
+
+
+def discover_projects(root: str, max_depth: int = 6, backend: str | None = None) -> dict:
+    """Discover Keil MDK and IAR EWARM projects under a directory.
+
+    Each entry carries a ``backend`` field (``keil_uv4`` or ``iar``).
+    ``backend`` filters the result to one IDE kind.
+    """
+    if backend not in (None, "keil_uv4", "iar"):
+        return {
+            "status": "error",
+            "summary": f"Unsupported backend filter '{backend}'. Use keil_uv4 or iar.",
+        }
     root_path = Path(root).expanduser().resolve()
     if not root_path.exists():
         return {
@@ -31,16 +48,103 @@ def discover_keil_projects(root: str, max_depth: int = 6) -> dict:
             "root": str(root_path),
         }
 
-    projects = []
-    for project_path in _iter_files(root_path, ("*.uvprojx", "*.uvproj"), max_depth=max_depth):
-        projects.append(_describe_keil_project(project_path))
+    keil_projects = _BACKEND_CLASSES["keil_uv4"]().discover(root_path, max_depth)
+    iar_projects = _BACKEND_CLASSES["iar"]().discover(root_path, max_depth)
+    for entry in keil_projects:
+        entry["backend"] = "keil_uv4"
+    for entry in iar_projects:
+        entry["backend"] = "iar"
+
+    if backend == "keil_uv4":
+        projects = keil_projects
+    elif backend == "iar":
+        projects = iar_projects
+    else:
+        projects = keil_projects + iar_projects
 
     return {
         "status": "ok",
-        "summary": f"Found {len(projects)} Keil project(s).",
+        "summary": f"Found {len(keil_projects)} Keil and {len(iar_projects)} IAR project(s).",
         "root": str(root_path),
+        "keil_count": len(keil_projects),
+        "iar_count": len(iar_projects),
         "projects": projects,
     }
+
+
+def configure_project(
+    session: SessionState,
+    root: str | None = None,
+    project_path: str | None = None,
+    backend: str | None = None,
+    build_path: str | None = None,
+    target_name: str | None = None,
+    elf_path: str | None = None,
+    build_log_path: str | None = None,
+    flash_log_path: str | None = None,
+) -> dict:
+    """Configure build and ELF paths for a Keil or IAR project.
+
+    ``backend`` selects the IDE (``keil_uv4`` or ``iar``); when omitted it is
+    inferred from the project file suffix. Without ``project_path``, the
+    project is discovered under ``root`` (optionally filtered by backend)
+    and the first match is configured.
+    """
+    if backend not in (None, "keil_uv4", "iar"):
+        return {
+            "status": "error",
+            "summary": f"Unsupported backend '{backend}'. Use keil_uv4 or iar.",
+        }
+
+    if project_path is None:
+        if root is None:
+            return {
+                "status": "error",
+                "summary": "Pass project_path or root for project discovery.",
+            }
+        discovery = discover_projects(root, backend=backend)
+        if discovery["status"] != "ok":
+            return discovery
+        projects = discovery["projects"]
+        if not projects:
+            wanted = backend or "Keil/IAR"
+            return {
+                "status": "error",
+                "summary": f"No {wanted} project found under {root}.",
+                "discovery": discovery,
+            }
+        selected = projects[0]
+        resolved_backend = selected["backend"]
+        selected_project_path = selected["project_path"]
+    else:
+        resolved = Path(project_path).expanduser().resolve()
+        suffix = resolved.suffix.lower()
+        inferred = "iar" if suffix in {".ewp", ".eww"} else "keil_uv4"
+        resolved_backend = backend or inferred
+        if backend is not None and backend != inferred:
+            return {
+                "status": "error",
+                "summary": (
+                    f"Backend '{backend}' does not match project file "
+                    f"{resolved.name} (inferred '{inferred}')."
+                ),
+            }
+        selected_project_path = str(resolved)
+
+    return create_project_backend(resolved_backend).configure(
+        session,
+        project_path=selected_project_path,
+        build_path=build_path,
+        target_name=target_name,
+        elf_path=elf_path,
+        build_log_path=build_log_path,
+        flash_log_path=flash_log_path,
+    )
+
+
+def discover_keil_projects(root: str, max_depth: int = 6) -> dict:
+    """Discover Keil MDK projects and likely firmware outputs under a directory."""
+    return create_project_backend("keil_uv4").discover_envelope(root, max_depth)
 
 
 def configure_keil_project(
@@ -54,210 +158,13 @@ def configure_keil_project(
     flash_log_path: str | None = None,
 ) -> dict:
     """Configure Keil build and ELF paths using explicit values or auto-discovery."""
-    if project_path is None:
-        if root is None:
-            return {
-                "status": "error",
-                "summary": "Pass project_path or root for Keil project discovery.",
-            }
-        discovery = discover_keil_projects(root)
-        if discovery["status"] != "ok":
-            return discovery
-        projects = discovery["projects"]
-        if not projects:
-            return {
-                "status": "error",
-                "summary": f"No Keil project found under {root}.",
-                "discovery": discovery,
-            }
-        selected = projects[0]
-        project_path = selected["project_path"]
-    else:
-        project_path = str(Path(project_path).expanduser().resolve())
-        selected = _describe_keil_project(Path(project_path))
-        discovery = None
-
-    selected_target = target_name or _first_or_none(selected["targets"])
-    selected_elf = elf_path or _pick_firmware_path(selected["firmware_outputs"])
-
-    build_result = configure_build(
+    return create_project_backend("keil_uv4").configure(
         session,
-        backend="keil_uv4",
-        build_path=build_path,
+        root=root,
         project_path=project_path,
-        target_name=selected_target,
+        build_path=build_path,
+        target_name=target_name,
+        elf_path=elf_path,
         build_log_path=build_log_path,
         flash_log_path=flash_log_path,
     )
-    elf_result = None
-    if selected_elf:
-        elf_result = configure_elf(session, selected_elf)
-
-    missing = []
-    if build_path is None and not session.config.build.build_path:
-        missing.append("build_path")
-    if selected_target is None:
-        missing.append("target_name")
-    if selected_elf is None:
-        missing.append("elf_path")
-
-    status = "partial" if missing else "ok"
-    summary = "Configured Keil project."
-    if missing:
-        summary += " Missing " + ", ".join(missing) + "."
-
-    return {
-        "status": status,
-        "summary": summary,
-        "selected_project": selected,
-        "selected_target": selected_target,
-        "selected_elf": selected_elf,
-        "build": build_result,
-        "elf": elf_result,
-        "missing": missing,
-        "discovery": discovery,
-        "config": session.config.model_dump(),
-    }
-
-
-def _describe_keil_project(project_path: Path) -> dict[str, Any]:
-    project_path = project_path.expanduser()
-    project_dir = project_path.parent
-    uvoptx_path = project_path.with_suffix(".uvoptx")
-    metadata = _extract_keil_metadata([project_path, uvoptx_path])
-
-    firmware_outputs = _find_firmware_outputs(project_dir, metadata["output_dirs"])
-
-    return {
-        "project_path": str(project_path),
-        "project_dir": str(project_dir),
-        "uvoptx_path": str(uvoptx_path) if uvoptx_path.exists() else None,
-        "targets": metadata["targets"],
-        "devices": metadata["devices"],
-        "output_names": metadata["output_names"],
-        "output_dirs": metadata["output_dirs"],
-        "firmware_outputs": firmware_outputs,
-    }
-
-
-def _extract_keil_metadata(paths: list[Path]) -> dict[str, list[str]]:
-    metadata = {field: [] for field in _XML_FIELDS.values()}
-    for path in paths:
-        if not path.exists():
-            continue
-        parsed = _read_xml_values(path)
-        if parsed is None:
-            parsed = _read_text_values(path)
-        for key, values in parsed.items():
-            metadata[key].extend(values)
-    return {key: _dedupe(values) for key, values in metadata.items()}
-
-
-def _read_xml_values(path: Path) -> dict[str, list[str]] | None:
-    try:
-        root = ET.parse(path).getroot()
-    except (ET.ParseError, OSError):
-        return None
-
-    values = {field: [] for field in _XML_FIELDS.values()}
-    for element in root.iter():
-        field = _XML_FIELDS.get(_local_name(element.tag))
-        if field and element.text:
-            values[field].append(element.text)
-    return values
-
-
-def _read_text_values(path: Path) -> dict[str, list[str]]:
-    text = _read_text(path)
-    return {
-        "targets": _TARGET_RE.findall(text),
-        "devices": _DEVICE_RE.findall(text),
-        "output_names": _OUTPUT_RE.findall(text),
-        "output_dirs": _OUTPUT_DIR_RE.findall(text),
-    }
-
-
-def _local_name(tag: str) -> str:
-    return tag.rsplit("}", 1)[-1]
-
-
-def _find_firmware_outputs(project_dir: Path, output_dirs: list[str]) -> list[dict[str, Any]]:
-    search_roots = [
-        *[_resolve_project_path(project_dir, output_dir) for output_dir in output_dirs],
-        project_dir / "Objects",
-        project_dir / "OBJ",
-        project_dir / "Output",
-        project_dir,
-    ]
-    seen: set[Path] = set()
-    outputs = []
-    for search_root in search_roots:
-        if not search_root.exists():
-            continue
-        for path in sorted(search_root.glob("*")):
-            if path.suffix.lower() not in {".axf", ".elf", ".hex", ".bin"}:
-                continue
-            resolved = path.resolve()
-            if resolved in seen:
-                continue
-            seen.add(resolved)
-            stat = path.stat()
-            outputs.append(
-                {
-                    "path": str(path),
-                    "kind": path.suffix.lower().lstrip("."),
-                    "size_bytes": stat.st_size,
-                    "last_modified": stat.st_mtime,
-                }
-            )
-    outputs.sort(key=lambda item: (item["kind"] not in {"axf", "elf"}, -item["last_modified"]))
-    return outputs
-
-
-def _resolve_project_path(project_dir: Path, value: str) -> Path:
-    path = Path(value.strip().replace("\\", "/"))
-    if path.is_absolute():
-        return path
-    return project_dir / path
-
-
-def _iter_files(root: Path, patterns: tuple[str, ...], max_depth: int) -> list[Path]:
-    results: list[Path] = []
-    for pattern in patterns:
-        for path in root.rglob(pattern):
-            try:
-                depth = len(path.relative_to(root).parts) - 1
-            except ValueError:
-                continue
-            if depth <= max_depth:
-                results.append(path)
-    return sorted(set(results))
-
-
-def _read_text(path: Path) -> str:
-    try:
-        return path.read_text(encoding="utf-8", errors="ignore")
-    except OSError:
-        return ""
-
-
-def _dedupe(values: list[str]) -> list[str]:
-    result = []
-    seen = set()
-    for value in values:
-        clean = value.strip()
-        if clean and clean not in seen:
-            seen.add(clean)
-            result.append(clean)
-    return result
-
-
-def _first_or_none(values: list[str]) -> str | None:
-    return values[0] if values else None
-
-
-def _pick_firmware_path(outputs: list[dict[str, Any]]) -> str | None:
-    for output in outputs:
-        if output["kind"] in {"axf", "elf"}:
-            return output["path"]
-    return None

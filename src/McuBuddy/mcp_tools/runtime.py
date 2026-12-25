@@ -21,6 +21,8 @@ from ..tools.configuration import match_chip_name as _match_chip_name
 from ..tools.debug_loop import run_debug_loop as _run_debug_loop
 from ..tools.project import configure_keil_project as _configure_keil_project
 from ..tools.project import discover_keil_projects as _discover_keil_projects
+from ..tools.project import configure_project as _configure_project
+from ..tools.project import discover_projects as _discover_projects
 from ..tools.project_memory import inspect_project_memory as _inspect_project_memory
 from ..tools.project_memory import write_project_memory as _write_project_memory
 from ..security_guards import runtime_config_for
@@ -188,6 +190,8 @@ def register_runtime_tools(registrar: SessionToolRegistrar, session: SessionStat
         (.uvprojx/.uvproj or .eww/.ewp). target_name is the build configuration
         name defined inside that project (Keil target / IAR configuration),
         e.g. "Debug" or "Release". Required before build_project / flash_firmware.
+        Manual fallback only: prefer discover_projects + configure_project,
+        which find the project and configure build plus ELF automatically.
         """
         return _configure_build(
             session,
@@ -203,6 +207,47 @@ def register_runtime_tools(registrar: SessionToolRegistrar, session: SessionStat
     async def discover_keil_projects(root: str, max_depth: int = 6) -> dict:
         """Find Keil project files, targets, and likely AXF/ELF outputs under a directory."""
         return _discover_keil_projects(root=root, max_depth=max_depth)
+
+    @registrar.tool()
+    async def discover_projects(root: str, max_depth: int = 6, backend: str | None = None) -> dict:
+        """Find Keil MDK (.uvprojx) and IAR EWARM (.ewp) projects under a directory.
+
+        Each result entry carries a backend field (keil_uv4 or iar), targets,
+        device, and derived firmware outputs. backend filters to one IDE kind.
+        Prefer this over discover_keil_projects for mixed IDE workspaces.
+        """
+        return _discover_projects(root=root, max_depth=max_depth, backend=backend)
+
+    @registrar.tool()
+    async def configure_project(
+        root: str | None = None,
+        project_path: str | None = None,
+        backend: str | None = None,
+        build_path: str | None = None,
+        target_name: str | None = None,
+        elf_path: str | None = None,
+        build_log_path: str | None = None,
+        flash_log_path: str | None = None,
+    ) -> dict:
+        """Auto-configure build and ELF paths for a Keil or IAR project.
+
+        backend: keil_uv4 or iar; inferred from the project suffix when
+        omitted (.uvprojx -> keil_uv4, .ewp -> iar). Without project_path,
+        discovers under root and configures the first match. For IAR the
+        result configures IarBuild (incremental -make by default at build
+        time) and the derived .out ELF path.
+        """
+        return _configure_project(
+            session,
+            root=root,
+            project_path=project_path,
+            backend=backend,
+            build_path=build_path,
+            target_name=target_name,
+            elf_path=elf_path,
+            build_log_path=build_log_path,
+            flash_log_path=flash_log_path,
+        )
 
     @registrar.tool()
     async def configure_keil_project(

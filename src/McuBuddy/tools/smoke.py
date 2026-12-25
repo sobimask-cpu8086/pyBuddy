@@ -125,7 +125,11 @@ def first_contact(
     )
     next_tools = ["read_stopped_context", "diagnose"]
     if build_setup.get("status") == "needs_input":
+        # Unified entry first: it discovers Keil/IAR projects and configures
+        # build + ELF in one call; configure_build is the manual fallback.
         next_tools.insert(0, "configure_build")
+        next_tools.insert(0, "configure_project")
+        next_tools.insert(0, "discover_projects")
     if elf_path:
         next_tools.extend(["run_to_function", "backtrace"])
     next_tools.extend(["svd_load", "svd_read_peripheral"])

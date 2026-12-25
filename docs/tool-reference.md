@@ -81,6 +81,8 @@ Board bring-up helpers:
 
 - `discover_keil_projects`
 - `configure_keil_project`
+- `discover_projects`
+- `configure_project`
 - `board_smoke_test`
 
 Runtime configuration and target preflight:
