@@ -21,7 +21,6 @@ devices.
 
 from __future__ import annotations
 
-import json
 import os
 import re
 import time
@@ -29,8 +28,6 @@ from pathlib import Path
 from typing import Any, Iterator
 
 from .chip_matcher import normalize_chip_name
-
-_DEFAULT_CACHE_PATH = Path.home() / ".mcubuddy" / "svd_cache.json"
 
 # Per-location wall-clock budgets (seconds). The whole chain must finish well
 # below the ~60s MCP client timeout, so each location gets a slice and a
@@ -127,72 +124,20 @@ def _location_roots(label: str, project_path: str | None) -> list[Path]:
     return []
 
 
-def _load_cache(cache_path: Path) -> dict[str, Any]:
-    try:
-        return json.loads(cache_path.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return {}
-
-
-def _save_cache(cache_path: Path, cache: dict[str, Any]) -> None:
-    try:
-        cache_path.parent.mkdir(parents=True, exist_ok=True)
-        cache_path.write_text(json.dumps(cache, indent=2), encoding="utf-8")
-    except OSError:
-        pass  # cache is best-effort; resolution still works without it
-
-
-def lookup_cached_svd(chip: str, cache_path: Path | None = None) -> dict[str, Any] | None:
-    """Return the remembered SVD path for a chip, or None.
-
-    Entries whose file disappeared (stale) are dropped on sight so the
-    search chain takes over again — the cache self-heals.
-    """
-    if not chip:
-        return None
-    cache_path = cache_path or _DEFAULT_CACHE_PATH
-    cache = _load_cache(cache_path)
-    entry = cache.get(normalize_chip_name(chip))
-    if not isinstance(entry, dict) or not entry.get("path"):
-        return None
-    path = Path(entry["path"])
-    if not path.is_file() or not svd_matches_chip(path.stem, chip):
-        cache.pop(normalize_chip_name(chip), None)
-        _save_cache(cache_path, cache)
-        return None
-    return {"path": str(path), "source": "cache"}
-
-
-def record_cached_svd(chip: str, path: str, source: str, cache_path: Path | None = None) -> None:
-    """Remember a working chip → SVD mapping so later sessions skip the search."""
-    if not chip:
-        return
-    cache_path = cache_path or _DEFAULT_CACHE_PATH
-    cache = _load_cache(cache_path)
-    cache[normalize_chip_name(chip)] = {"path": path, "source": source}
-    _save_cache(cache_path, cache)
-
-
 def resolve_svd(
     target: str,
     project_path: str | None = None,
     extra_labels: dict[str, list[Path]] | None = None,
-    cache_path: Path | None = None,
 ) -> dict[str, Any]:
     """Search the local machine for an SVD matching the target chip.
 
-    Order: remembered cache (L0) → project dir → VS Code extensions →
-    STM32Cube repository → Keil packs → IAR install. ``extra_labels``
-    overrides the default root directories per location label and
-    ``cache_path`` overrides the persistence file (test seams). Returns
+    Order: project dir → VS Code extensions → STM32Cube repository →
+    Keil packs → IAR install. ``extra_labels`` overrides the default root
+    directories per location label (test seam). Returns
     ``{"status": "ok", "path": ..., "source": <label>}`` on a hit, otherwise
     ``{"status": "manual_required", "tried_locations": [...]}`` so the AI
     layer can decide how to obtain the file (download, ask user, ...).
     """
-    cached = lookup_cached_svd(target, cache_path)
-    if cached is not None:
-        return {"status": "ok", **cached}
-
     if not normalize_chip_name(target):
         return {
             "status": "manual_required",

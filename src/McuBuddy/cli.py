@@ -19,7 +19,7 @@ from .installation_registry import (
     set_installation_home,
 )
 from .pack_manager import diagnose_pack, install_pack
-from .session import SessionState, create_probe_backend
+from .session import SessionState, create_default_session, create_probe_backend
 from .skill_installer import install_skill
 
 
@@ -163,12 +163,7 @@ def _serve(args: argparse.Namespace) -> int:
     from .server import create_server
 
     config = _load_command_config(args)
-    session = SessionState(config=config)
-    session.services.probe = create_probe_backend(
-        config.probe.backend,
-        jlink_dll_path=config.probe.jlink_dll_path,
-        probe_rs_sidecar_path=config.probe.probe_rs_sidecar_path,
-    )
+    session = create_default_session(config)
     create_server(
         session,
         tool_profile=config.server.tool_profile,

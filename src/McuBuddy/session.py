@@ -161,8 +161,11 @@ def create_build_backend(backend: str | None) -> BuildRuntimeBackend:
     return KeilBuildRuntime()
 
 
-def create_default_session() -> SessionState:
-    session = SessionState()
+def create_default_session(config: RuntimeConfig | None = None) -> SessionState:
+    session = SessionState(config=config or RuntimeConfig())
+    from .session_config_store import apply_snapshot
+
+    apply_snapshot(session)
     session.services.probe = create_probe_backend(
         session.config.probe.backend,
         jlink_dll_path=session.config.probe.jlink_dll_path,

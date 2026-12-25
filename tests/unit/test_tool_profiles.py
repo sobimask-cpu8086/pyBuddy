@@ -19,17 +19,22 @@ def test_default_profile_is_core() -> None:
 
     assert profile.name == "core"
     assert profile.enabled_tool_names == CORE_TOOL_NAMES
-    assert len(CORE_TOOL_NAMES) == 30
-    assert profile.allows("probe_halt") is True
-    assert profile.allows("probe_resume") is True
-    assert profile.allows("probe_reset") is True
-    assert profile.allows("continue_target") is True
+    assert len(CORE_TOOL_NAMES) == 26
+    # Run control stays in the explicit `probe` toolset per the upstream
+    # design principle: core is a small, stable, mostly read-only surface.
+    assert profile.allows("probe_halt") is False
+    assert profile.allows("probe_resume") is False
+    assert profile.allows("probe_reset") is False
+    assert profile.allows("continue_target") is False
     assert profile.allows("doctor") is True
     assert profile.allows("diagnose") is False
     assert profile.allows("probe_write_memory") is False
     assert profile.allows("configure_build") is True
     assert profile.allows("build_project") is True
     assert profile.allows("flash_firmware") is True
+    assert profile.allows("erase_flash") is False
+    assert profile.allows("program_flash") is False
+    assert profile.allows("discover_projects") is False
     assert profile.allows("collect_crash_evidence") is False
 
 

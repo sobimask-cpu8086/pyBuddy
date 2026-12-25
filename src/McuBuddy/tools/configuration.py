@@ -206,6 +206,7 @@ def configure_probe(
         session.services.probe = candidate_probe
 
     session.config.probe = next_config
+    _persist_session_config(session)
     result = {
         "status": "ok",
         "summary": "Updated probe configuration.",
@@ -275,6 +276,7 @@ def configure_elf(
             "summary": f"ELF path set to {elf_path}, but loading failed: {exc}",
             "elf": session.config.elf.model_dump(),
         }
+    _persist_session_config(session)
     return {
         "status": "ok",
         "summary": (
@@ -288,6 +290,17 @@ def configure_elf(
         "func_with_locals": load_result["func_with_locals"],
         "cfi_entries": load_result["cfi_entries"],
     }
+
+
+def _persist_session_config(session: SessionState) -> None:
+    """Best-effort persistence; MCUBUDDY_SESSION_CONFIG_STORE redirects the
+    store file (tests set it to a tmp path so real ~/.mcubuddy stays clean)."""
+    import os
+
+    from ..session_config_store import save_snapshot
+
+    override = os.environ.get("MCUBUDDY_SESSION_CONFIG_STORE")
+    save_snapshot(session, store_path=Path(override) if override else None)
 
 
 SUPPORTED_BUILD_BACKENDS = ("keil_uv4", "iar")
@@ -351,6 +364,7 @@ def configure_build(
         session.config.build.build_log_path = str(_absolute_path(build_log_path, base=project_dir))
     if flash_log_path is not None:
         session.config.build.flash_log_path = str(_absolute_path(flash_log_path, base=project_dir))
+    _persist_session_config(session)
     return {
         "status": "ok",
         "summary": f"Updated build configuration (backend: {session.config.build.backend}).",
@@ -374,7 +388,10 @@ def build_config_status(session: SessionState) -> dict:
                 "target_name": "The build configuration name defined inside the IDE project (Keil target or IAR configuration), e.g. 'Debug' or 'Release'. Ask the user to open the project's target/configuration list and pick one.",
             },
             "hint": (
-                "Ask the user which build toolchain the project uses "
+                "Preferred: call discover_projects(root=<project parent dir>) to "
+                "find the project, then configure_project(...) to configure build "
+                "and ELF in one step (backend is inferred from the file suffix). "
+                "Fallback: ask the user which build toolchain the project uses "
                 "(keil_uv4 or iar), then call configure_build with backend, "
                 "build_path, project_path and target_name. Explain field meanings "
                 "from field_notes when asking — do not assume the user knows IDE jargon."

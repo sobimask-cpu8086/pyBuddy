@@ -342,7 +342,7 @@ def test_serve_uses_effective_probe_backend(monkeypatch) -> None:
         return _App()
 
     monkeypatch.setattr("McuBuddy.server.create_server", fake_create_server)
-    monkeypatch.setattr(cli, "create_probe_backend", lambda name, **kwargs: backend)
+    monkeypatch.setattr("McuBuddy.session.create_probe_backend", lambda name, **kwargs: backend)
 
     assert cli.main(["serve", "--set", "probe.backend=jlink"]) == 0
     assert captured["session"].services.probe is backend

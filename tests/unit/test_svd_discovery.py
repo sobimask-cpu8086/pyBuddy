@@ -3,8 +3,6 @@ import json
 import pytest
 
 from McuBuddy.svd_discovery import (
-    lookup_cached_svd,
-    record_cached_svd,
     resolve_svd,
     svd_matches_chip,
 )
@@ -55,8 +53,7 @@ def test_resolve_svd_prefers_project_dir(tmp_path) -> None:
     _write_svd(elsewhere, "STM32H743x")
 
     result = resolve_svd("STM32H743II", project_path=str(project),
-                         extra_labels=_isolated_labels(vscode=[elsewhere]),
-                         cache_path=tmp_path / "cache.json")
+                         extra_labels=_isolated_labels(vscode=[elsewhere]))
 
     assert result["status"] == "ok"
     assert result["source"] == "project"
@@ -68,8 +65,7 @@ def test_resolve_svd_falls_back_to_local_locations(tmp_path) -> None:
     data_dir.mkdir(parents=True)
     _write_svd(data_dir, "STM32H743x")
 
-    result = resolve_svd("STM32H743II", extra_labels=_isolated_labels(vscode=[data_dir]),
-                         cache_path=tmp_path / "cache.json")
+    result = resolve_svd("STM32H743II", extra_labels=_isolated_labels(vscode=[data_dir]))
 
     assert result["status"] == "ok"
     assert result["source"] == "vscode"
@@ -80,8 +76,7 @@ def test_resolve_svd_reports_manual_required(tmp_path) -> None:
     empty = tmp_path / "empty"
     empty.mkdir()
 
-    result = resolve_svd("STM32H743II", extra_labels=_isolated_labels(vscode=[empty]),
-                         cache_path=tmp_path / "cache.json")
+    result = resolve_svd("STM32H743II", extra_labels=_isolated_labels(vscode=[empty]))
 
     assert result["status"] == "manual_required"
     assert any(loc["location"] == "vscode" and loc["status"] == "no_match"
@@ -95,47 +90,10 @@ def test_resolve_svd_respects_depth_limit(tmp_path) -> None:
     deep.mkdir(parents=True)
     _write_svd(deep, "STM32H743x")
 
-    result = resolve_svd("STM32H743II", extra_labels=_isolated_labels(vscode=[data_dir]),
-                         cache_path=tmp_path / "cache.json")
+    result = resolve_svd("STM32H743II", extra_labels=_isolated_labels(vscode=[data_dir]))
 
     # vscode depth limit is 1; the file sits 3 levels deep -> no match
     assert result["status"] == "manual_required"
-
-
-def test_cached_svd_short_circuits_resolution(tmp_path) -> None:
-    cache = tmp_path / "cache.json"
-    svd_file = tmp_path / "kept" / "STM32H743x.svd"
-    svd_file.parent.mkdir()
-    svd_file.write_text("<device/>", encoding="utf-8")
-    record_cached_svd("STM32H743II", str(svd_file), source="manual", cache_path=cache)
-
-    result = resolve_svd("STM32H743II", extra_labels=_isolated_labels(), cache_path=cache)
-
-    assert result["status"] == "ok"
-    assert result["source"] == "cache"
-    assert result["path"] == str(svd_file)
-
-
-def test_stale_cache_entry_self_heals(tmp_path) -> None:
-    cache = tmp_path / "cache.json"
-    record_cached_svd("STM32H743II", str(tmp_path / "gone.svd"), source="manual", cache_path=cache)
-
-    result = resolve_svd("STM32H743II", extra_labels=_isolated_labels(), cache_path=cache)
-
-    assert result["status"] == "manual_required"
-    assert json.loads(cache.read_text(encoding="utf-8")) == {}
-    assert lookup_cached_svd("STM32H743II", cache_path=cache) is None
-
-
-def test_cache_ignores_mismatched_chip(tmp_path) -> None:
-    cache = tmp_path / "cache.json"
-    svd_file = tmp_path / "other" / "STM32H743v.svd"
-    svd_file.parent.mkdir()
-    svd_file.write_text("<device/>", encoding="utf-8")
-    record_cached_svd("STM32H743II", str(svd_file), source="manual", cache_path=cache)
-
-    # entry exists but the file is the V-variant: cache must not serve it
-    assert lookup_cached_svd("STM32H743II", cache_path=cache) is None
 
 
 def test_location_timeout_is_reported_not_fatal(tmp_path, monkeypatch) -> None:
@@ -146,16 +104,14 @@ def test_location_timeout_is_reported_not_fatal(tmp_path, monkeypatch) -> None:
     _write_svd(data_dir, "STM32H743x")
     monkeypatch.setitem(sd._LOCATION_BUDGET_S, "vscode", 0.0)
 
-    result = resolve_svd("STM32H743II", extra_labels=_isolated_labels(vscode=[data_dir]),
-                         cache_path=tmp_path / "cache.json")
+    result = resolve_svd("STM32H743II", extra_labels=_isolated_labels(vscode=[data_dir]))
 
     assert result["status"] == "manual_required"
     assert {"location": "vscode", "status": "timed_out"} in result["tried_locations"]
 
 
 def test_empty_target_fails_fast_without_scanning(tmp_path) -> None:
-    result = resolve_svd("", extra_labels=_isolated_labels(),
-                         cache_path=tmp_path / "cache.json")
+    result = resolve_svd("", extra_labels=_isolated_labels())
 
     assert result["status"] == "manual_required"
     assert result["tried_locations"] == []

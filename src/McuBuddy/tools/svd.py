@@ -2,22 +2,44 @@
 
 from __future__ import annotations
 
+from pathlib import Path
+
 from ..session import SessionState
-from ..svd_discovery import record_cached_svd, resolve_svd
+from ..session_config_store import save_snapshot
+from ..svd_discovery import resolve_svd
 from ..tool_safety import require_tool_confirmation
+
+_NEXT_TOOLS = ["svd_list_peripherals", "svd_get_registers", "svd_read_peripheral"]
+
+
+def _persist_session_config(session: SessionState) -> None:
+    """Best-effort persistence; see tools/configuration.py for the env seam."""
+    import os
+
+    override = os.environ.get("MCUBUDDY_SESSION_CONFIG_STORE")
+    save_snapshot(session, store_path=Path(override) if override else None)
 
 
 def svd_load(session: SessionState, svd_path: str | None = None) -> dict:
-    """Load a CMSIS-SVD file; without a path, auto-locate one for the target chip."""
-    next_tools = ["svd_list_peripherals", "svd_get_registers", "svd_read_peripheral"]
-    target = session.config.probe.target or ""
+    """Load a CMSIS-SVD file; without a path, use session config or auto-locate."""
+    source = None
+    if svd_path is None:
+        configured = session.config.svd.path
+        if configured and Path(configured).is_file():
+            svd_path = configured
+            source = "session_config"
+
     if svd_path:
         load_result = session.services.svd.load(svd_path)
         if load_result.get("status") == "ok":
-            load_result["next_tools"] = next_tools
-            record_cached_svd(target, svd_path, source="manual")
+            session.config.svd.path = svd_path
+            _persist_session_config(session)
+            load_result["next_tools"] = _NEXT_TOOLS
+            if source:
+                load_result["source"] = source
         return load_result
 
+    target = session.config.probe.target or ""
     result = resolve_svd(
         target,
         project_path=session.config.build.project_path,
@@ -34,9 +56,10 @@ def svd_load(session: SessionState, svd_path: str | None = None) -> dict:
         }
     load_result = session.services.svd.load(result["path"])
     if load_result.get("status") == "ok":
+        session.config.svd.path = result["path"]
+        _persist_session_config(session)
         load_result["source"] = result["source"]
-        load_result["next_tools"] = next_tools
-        record_cached_svd(target, result["path"], source=result["source"])
+        load_result["next_tools"] = _NEXT_TOOLS
     return load_result
 
 

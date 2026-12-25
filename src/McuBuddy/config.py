@@ -128,6 +128,10 @@ class DemoProfile(BaseModel):
     suspected_stage: str | None = None
 
 
+class SvdConfig(BaseModel):
+    path: str | None = None
+
+
 class RuntimeConfig(BaseModel):
     active_profile: str | None = None
     server: ServerConfig = Field(default_factory=ServerConfig)
@@ -135,6 +139,7 @@ class RuntimeConfig(BaseModel):
     log: LogConfig = Field(default_factory=LogConfig)
     elf: ElfConfig = Field(default_factory=ElfConfig)
     build: BuildConfig = Field(default_factory=BuildConfig)
+    svd: SvdConfig = Field(default_factory=SvdConfig)
     memory: MemoryConfig = Field(default_factory=MemoryConfig)
     flash: FlashConfig = Field(default_factory=FlashConfig)
     security: SecurityConfig = Field(default_factory=SecurityConfig)
