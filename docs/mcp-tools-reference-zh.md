@@ -33,14 +33,14 @@
 | `match_chip_name` | `core` | `read-only` | `target`, `backend` | 把用户输入的芯片别名解析为后端接受的规范目标名。 |
 | `get_target_info` | `core` | `read-only` | `target`, `backend` | 查询目标别名匹配、设备补丁和后端相关信息。 |
 | `pack_diagnose` | `core` | `read-only` | `target`, `search_roots` | 查找目标所需的 CMSIS-Pack，并进行来源和校验和检查。 |
-| `pack_install` | `core` | `persistent-destructive` | `target`, `destination`, `confirm` | 下载、校验并安装受信任的 CMSIS-Pack。 |
+| `pack_install` | `experimental` | `persistent-destructive` | `target`, `destination`, `confirm` | 下载、校验并安装受信任的 CMSIS-Pack。 |
 | `configure_probe` | `core` | `session-changing` | `target`, `unique_id`, `backend`, `pack_paths` | 设置探针后端、目标、探针ID、设备包和连接尝试策略。 |
-| `configure_log` | `core` | `session-changing` | `uart_port`, `uart_baudrate` | 设置 UART 日志端口和波特率。 |
+| `configure_log` | `logs` | `session-changing` | `uart_port`, `uart_baudrate` | 设置 UART 日志端口和波特率。 |
 | `configure_elf` | `core` | `session-changing` | `elf_path` | 设置并**立即加载** ELF/AXF（符号、行号、局部变量、CFI）；返回值带 `symbol_count`/`line_entry_count` 可确认调试信息生效，解析失败返回结构化错误。 |
 | `configure_build` | `core` | `session-changing` | `backend`, `build_path`, `project_path`, `target_name` | 设置构建后端（`keil_uv4` 或 `iar`）、工具链可执行文件、工程目标及构建和下载日志路径。 |
-| `discover_keil_projects` | `core` | `read-only` | `root`, `max_depth` | 在目录中查找 Keil 工程、目标和可能的 AXF/ELF 输出。 |
+| `discover_keil_projects` | `build_flash` | `read-only` | `root`, `max_depth` | 在目录中查找 Keil 工程、目标和可能的 AXF/ELF 输出。 |
 | `discover_projects` | `build_flash` | `read-only` | `root`, `max_depth`, `backend` | 统一工程发现：同时扫描 Keil（.uvprojx）与 IAR（.ewp）工程，条目带 `backend` 字段（keil_uv4/iar），`backend` 参数可过滤单一 IDE。 |
-| `configure_keil_project` | `core` | `session-changing` | `root`, `project_path`, `build_path`, `target_name` | 从工程路径或搜索根目录自动配置 Keil 构建和 ELF。 |
+| `configure_keil_project` | `build_flash` | `session-changing` | `root`, `project_path`, `build_path`, `target_name` | 从工程路径或搜索根目录自动配置 Keil 构建和 ELF。 |
 | `configure_project` | `build_flash` | `session-changing` | `root`/`project_path`, `backend`, `build_path`, `target_name`, `elf_path` | 统一工程配置：`backend` 缺省时按文件后缀推断（.ewp→iar、.uvprojx→keil_uv4）；IAR 路径配置 IarBuild 与推导的 .out 产物，Keil 路径等同 configure_keil_project。 |
 | `connect_with_config` | `toolset-required` | `connection-changing` | 无 | 使用当前会话配置连接探针及相关调试资源。 |
 | `disconnect_all` | `core` | `connection-changing` | 无 | 关闭探针、日志和辅助服务等当前会话连接。 |
@@ -109,7 +109,7 @@
 | `write_symbol_value` | `toolset-required` | `state-changing` | `name`, `value`, `size`, `confirm` | 按符号名修改目标内存中的整数值。 |
 | `watch_symbol` | `toolset-required` | `read-only` | `name`, `size`, `timeout_seconds` | 轮询符号值直到发生变化或超时。 |
 | `disassemble` | `toolset-required` | `read-only` | `address`, `count` | 反汇编指定地址开始的Thumb/Thumb-2指令。 |
-| `backtrace` | `core` | `read-only` | `max_frames`, `stack_scan_words` | 通过栈扫描启发式重建Cortex-M调用链。 |
+| `backtrace` | `probe` | `read-only` | `max_frames`, `stack_scan_words` | 通过栈扫描启发式重建Cortex-M调用链。 |
 | `dwarf_backtrace` | `toolset-required` | `read-only` | `max_frames` | 使用DWARF CFI规则更准确地回溯调用栈。 |
 | `get_locals` | `toolset-required` | `read-only` | 无 | 根据当前PC和DWARF信息读取局部变量及函数参数。 |
 | `set_local` | `toolset-required` | `state-changing` | `name`, `value`, `confirm` | 修改当前栈帧中可定位的整型局部变量。 |
@@ -126,15 +126,15 @@
 | `program_flash` | `toolset-required` | `persistent-destructive` | `address`, `data`, `verify`, `confirm` | 把原始字节写入已擦除的Flash区域，可随后校验。 |
 | `flash_image` | `core` | `persistent-destructive` | `path`, `address`（可选）, `erase_mode`, `verify`, `confirm` | 对镜像文件执行一次擦除（合并连续地址区间）、逐段编程、逐段校验和可选复位的一体化流程。ELF 族镜像（.elf/.axf/.out）用 pyelftools 解析 program headers（p_paddr LMA）自带加载地址，`address` 被忽略；裸 `.bin` 必须提供工程链接基址（如向量表地址），工具不会猜测。`.hex` 暂不支持。结果带 `cross_check` 警示段：镜像与会话调试 ELF 不同源或位于工程目录之外时给出警告（不阻断，烧录 bootloader 等其他镜像是合法操作）。 |
 | `verify_flash` | `toolset-required` | `read-only` | `address`, `data` | 比较目标Flash内容与期望原始字节。 |
-| `compare_elf_to_flash` | `core` | `read-only` | 无 | 比较ELF全部可加载段与目标实际存储内容。 |
+| `compare_elf_to_flash` | `build_flash` | `read-only` | 无 | 比较ELF全部可加载段与目标实际存储内容。 |
 
 ## SVD与外设
 
 | 工具 | 配置 | 安全级别 | 主要参数 | 中文说明 |
 |---|---|---|---|---|
 | `svd_load` | `core` | `session-changing` | `svd_path` | 加载 CMSIS-SVD，建立外设、寄存器和字段定义。`svd_path` 可选：不传时优先用会话配置中的路径（重启自动恢复，含 `session_config` 来源标记），否则自动定位——工程目录 → VS Code 扩展 → STM32Cube 仓库 → Keil packs → IAR 安装目录。命中返回 `source` 标明来源；全部未命中返回 `manual_required`（含已试位置清单），由 AI 层自行获取文件后再用显式路径调用（成功后写入会话配置，重启免重配）。 |
-| `svd_list_peripherals` | `toolset-required` | `read-only` | 无 | 列出当前SVD中的全部外设。 |
-| `svd_get_registers` | `toolset-required` | `read-only` | `peripheral` | 返回指定外设的寄存器布局，不访问硬件。 |
+| `svd_list_peripherals` | `core` | `read-only` | 无 | 列出当前SVD中的全部外设。 |
+| `svd_get_registers` | `core` | `read-only` | `peripheral` | 返回指定外设的寄存器布局，不访问硬件。 |
 | `svd_read_peripheral` | `core` | `read-only` | `peripheral` | 读取指定外设全部寄存器并解释字段值。 |
 | `svd_write_register` | `toolset-required` | `state-changing` | `peripheral`, `register`, `value`, `confirm` | 按SVD名称向外设寄存器写入完整32位值。 |
 | `svd_write_field` | `toolset-required` | `state-changing` | `peripheral`, `register`, `field`, `value`, `confirm` | 通过读改写修改单个寄存器字段。 |
@@ -144,17 +144,17 @@
 
 | 工具 | 配置 | 安全级别 | 主要参数 | 中文说明 |
 |---|---|---|---|---|
-| `log_connect` | `core` | `connection-changing` | `port`, `baudrate` | 打开UART日志串口。 |
+| `log_connect` | `logs` | `connection-changing` | `port`, `baudrate` | 打开UART日志串口。 |
 | `log_disconnect` | `toolset-required` | `connection-changing` | 无 | 关闭当前UART日志连接。 |
-| `log_tail` | `core` | `read-only` | `line_count` | 返回日志缓冲区末尾的文本行。 |
-| `uart_send` | `core` | `state-changing` | `data`, `data_format`, `confirm` | 通过UART发送十六进制字节或UTF-8文本。 |
-| `uart_send_with_cleanup` | `core` | `state-changing` | `data`, `data_format`, `cleanup_data`, `cleanup_data_format`, `confirm` | 发送执行器控制命令，并为当前调试会话登记配套的安全停止命令。 |
-| `uart_read_bytes` | `core` | `read-only` | `timeout_ms`, `max_bytes`, `idle_timeout_ms` | 按总超时和空闲超时读取原始UART响应字节。 |
-| `uart_exchange` | `core` | `state-changing` | `data`, `data_format`, `timeout_ms`, `confirm` | 发送UART请求并在同一次调用中收集二进制响应证据。 |
-| `read_rtt_log` | `core` | `read-only` | `channel`, `max_bytes`, `search_start`, `search_size` | 通过探针从RAM中查找控制块并读取SEGGER RTT日志。 |
+| `log_tail` | `logs` | `read-only` | `line_count` | 返回日志缓冲区末尾的文本行。 |
+| `uart_send` | `logs` | `state-changing` | `data`, `data_format`, `confirm` | 通过UART发送十六进制字节或UTF-8文本。 |
+| `uart_send_with_cleanup` | `logs` | `state-changing` | `data`, `data_format`, `cleanup_data`, `cleanup_data_format`, `confirm` | 发送执行器控制命令，并为当前调试会话登记配套的安全停止命令。 |
+| `uart_read_bytes` | `logs` | `read-only` | `timeout_ms`, `max_bytes`, `idle_timeout_ms` | 按总超时和空闲超时读取原始UART响应字节。 |
+| `uart_exchange` | `logs` | `state-changing` | `data`, `data_format`, `timeout_ms`, `confirm` | 发送UART请求并在同一次调用中收集二进制响应证据。 |
+| `read_rtt_log` | `logs` | `read-only` | `channel`, `max_bytes`, `search_start`, `search_size` | 通过探针从RAM中查找控制块并读取SEGGER RTT日志。 |
 | `read_swo_log` | `toolset-required` | `state-changing` | `cpu_speed_hz`, `swo_speed_hz`, `port_mask`, `confirm` | 配置并读取J-Link SWO主机缓冲区。 |
-| `list_rtos_tasks` | `core` | `read-only` | `max_priorities`, `task_name_len` | 从FreeRTOS内核结构列出任务状态、优先级和栈信息。 |
-| `rtos_task_context` | `core` | `read-only` | `task_name`, `task_name_len` | 读取阻塞或挂起任务保存的寄存器上下文。 |
+| `list_rtos_tasks` | `rtos` | `read-only` | `max_priorities`, `task_name_len` | 从FreeRTOS内核结构列出任务状态、优先级和栈信息。 |
+| `rtos_task_context` | `rtos` | `read-only` | `task_name`, `task_name_len` | 读取阻塞或挂起任务保存的寄存器上下文。 |
 | `rtos_switch_context` | `toolset-required` | `state-changing` | `task_name`, `task_name_len`, `confirm` | 把调试CPU上下文切换到指定阻塞或挂起任务。 |
 | `read_stack_usage` | `toolset-required` | `read-only` | `canary`, `task_name_len`, `max_priorities` | 扫描FreeRTOS任务栈填充值，估算高水位和剩余空间。 |
 
@@ -162,10 +162,10 @@
 
 | 工具 | 配置 | 安全级别 | 主要参数 | 中文说明 |
 |---|---|---|---|---|
-| `collect_crash_evidence` | `core` | `execution-changing` | `auto_halt`, `include_logs`, `resolve_symbols` | 收集崩溃上下文、故障状态、栈、符号和日志，但不直接宣判根因。 |
-| `collect_startup_evidence` | `core` | `execution-changing` | `reset_and_halt`, `include_logs`, `resolve_symbols` | 收集复位向量、启动上下文和日志，用于启动失败分析。 |
-| `collect_peripheral_evidence` | `core` | `read-only` | `peripheral`, `include_rcc`, `include_gpio` | 汇总指定外设、RCC时钟和相关GPIO的SVD证据。 |
-| `collect_rtos_evidence` | `core` | `read-only` | `task_name`, `max_priorities`, `task_name_len` | 汇总FreeRTOS任务列表和可选任务上下文。 |
+| `collect_crash_evidence` | `diagnose` | `execution-changing` | `auto_halt`, `include_logs`, `resolve_symbols` | 收集崩溃上下文、故障状态、栈、符号和日志，但不直接宣判根因。 |
+| `collect_startup_evidence` | `diagnose` | `execution-changing` | `reset_and_halt`, `include_logs`, `resolve_symbols` | 收集复位向量、启动上下文和日志，用于启动失败分析。 |
+| `collect_peripheral_evidence` | `diagnose` | `read-only` | `peripheral`, `include_rcc`, `include_gpio` | 汇总指定外设、RCC时钟和相关GPIO的SVD证据。 |
+| `collect_rtos_evidence` | `rtos` | `read-only` | `task_name`, `max_priorities`, `task_name_len` | 汇总FreeRTOS任务列表和可选任务上下文。 |
 | `diagnose` | `toolset-required` | `execution-changing` | `symptom`, `peripheral`, `suspected_stage` | 根据用户症状路由到最合适的诊断流程。 |
 | `diagnose_hardfault` | `toolset-required` | `execution-changing` | `auto_halt`, `include_logs`, `resolve_symbols` | 采集并解释HardFault上下文、故障寄存器、栈和符号。 |
 | `diagnose_startup_failure` | `toolset-required` | `execution-changing` | `auto_halt`, `include_logs`, `suspected_stage` | 分析复位后未进入预期启动阶段的问题。 |

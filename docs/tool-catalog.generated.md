@@ -9,14 +9,12 @@ default; other tools require a selected domain toolset at server startup.
 
 | Tool | Default | Safety | Stability | Owner | Schema | Deprecated |
 |---|---:|---|---|---|---:|---:|
-| `build_project` | no | host-process | preview | `mcubuddy.build_flash` | 1 | no |
 | `compare_elf_to_flash` | no | read-only | preview | `mcubuddy.build_flash` | 1 | no |
-| `configure_build` | no | session-changing | preview | `mcubuddy.build_flash` | 1 | no |
 | `configure_keil_project` | no | session-changing | preview | `mcubuddy.build_flash` | 1 | no |
+| `configure_project` | no | session-changing | preview | `mcubuddy.build_flash` | 1 | no |
 | `discover_keil_projects` | no | read-only | preview | `mcubuddy.build_flash` | 1 | no |
+| `discover_projects` | no | read-only | preview | `mcubuddy.build_flash` | 1 | no |
 | `erase_flash` | no | persistent-destructive | preview | `mcubuddy.build_flash` | 1 | no |
-| `flash_firmware` | no | persistent-destructive | preview | `mcubuddy.build_flash` | 1 | no |
-| `flash_image` | no | persistent-destructive | preview | `mcubuddy.build_flash` | 1 | no |
 | `get_gdb_server_status` | no | host-process | preview | `mcubuddy.build_flash` | 1 | no |
 | `get_jlink_gdb_server_status` | no | host-process | preview | `mcubuddy.build_flash` | 1 | no |
 | `program_flash` | no | persistent-destructive | preview | `mcubuddy.build_flash` | 1 | no |
@@ -30,6 +28,8 @@ default; other tools require a selected domain toolset at server startup.
 
 | Tool | Default | Safety | Stability | Owner | Schema | Deprecated |
 |---|---:|---|---|---|---:|---:|
+| `build_project` | yes | host-process | stable | `mcubuddy.default` | 1 | no |
+| `configure_build` | yes | session-changing | stable | `mcubuddy.default` | 1 | no |
 | `configure_elf` | yes | session-changing | stable | `mcubuddy.default` | 1 | no |
 | `configure_probe` | yes | session-changing | stable | `mcubuddy.default` | 1 | no |
 | `disconnect_all` | yes | connection-changing | stable | `mcubuddy.default` | 1 | no |
@@ -37,6 +37,8 @@ default; other tools require a selected domain toolset at server startup.
 | `elf_load` | yes | session-changing | stable | `mcubuddy.default` | 1 | no |
 | `finish_debug_session` | yes | execution-changing | stable | `mcubuddy.default` | 1 | no |
 | `first_contact` | yes | execution-changing | stable | `mcubuddy.default` | 1 | no |
+| `flash_firmware` | yes | persistent-destructive | stable | `mcubuddy.default` | 1 | no |
+| `flash_image` | yes | persistent-destructive | stable | `mcubuddy.default` | 1 | no |
 | `get_runtime_config` | yes | read-only | stable | `mcubuddy.default` | 1 | no |
 | `get_target_info` | yes | read-only | stable | `mcubuddy.default` | 1 | no |
 | `inspect_project_memory` | yes | read-only | stable | `mcubuddy.default` | 1 | no |
@@ -141,9 +143,9 @@ default; other tools require a selected domain toolset at server startup.
 | `step_n_instructions` | no | execution-changing | preview | `mcubuddy.probe` | 1 | no |
 | `step_out` | no | execution-changing | preview | `mcubuddy.probe` | 1 | no |
 | `step_over` | no | execution-changing | preview | `mcubuddy.probe` | 1 | no |
-| `svd_get_registers` | no | read-only | preview | `mcubuddy.probe` | 1 | no |
-| `svd_list_peripherals` | no | read-only | preview | `mcubuddy.probe` | 1 | no |
-| `svd_read_peripheral` | no | read-only | preview | `mcubuddy.probe` | 1 | no |
+| `svd_get_registers` | yes | read-only | stable | `mcubuddy.probe` | 1 | no |
+| `svd_list_peripherals` | yes | read-only | stable | `mcubuddy.probe` | 1 | no |
+| `svd_read_peripheral` | yes | read-only | stable | `mcubuddy.probe` | 1 | no |
 | `svd_write_field` | no | state-changing | preview | `mcubuddy.probe` | 1 | no |
 | `svd_write_register` | no | state-changing | preview | `mcubuddy.probe` | 1 | no |
 | `watch_symbol` | no | read-only | preview | `mcubuddy.probe` | 1 | no |
