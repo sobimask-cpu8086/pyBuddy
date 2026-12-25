@@ -128,7 +128,7 @@ flowchart TB
     D --> E["Session and domain tools"]
     E --> F["ProbeBackend"]
     F --> G["pyOCD / J-Link / probe-rs"]
-    E --> H["Keil / ELF / SVD / UART / RTT"]
+    E --> H["Keil / IAR / ELF / SVD / UART / RTT"]
     E --> I["Evidence and Result Envelope"]
 ```
 
@@ -173,6 +173,10 @@ Core files:
 | `src/McuBuddy/tool_profiles.py` | `core` plus explicit domain toolsets |
 | `src/McuBuddy/session.py` | Debug session |
 | `src/McuBuddy/backends/` | Probe backend adapters |
+| `src/McuBuddy/build_runtime_*.py` | Keil UV4 / IAR IarBuild build runtimes |
+| `src/McuBuddy/firmware_segments.py` | ELF/bin loadable-segment parsing |
+| `src/McuBuddy/firmware_outputs.py` | Firmware output path derivation from project files |
+| `src/McuBuddy/svd_discovery.py` | Local CMSIS-SVD auto-discovery with persistent cache |
 | `src/McuBuddy/result.py` | Shared result envelope |
 
 <!-- guide-section:workflows -->
@@ -203,11 +207,15 @@ voltage, motion, or other physical output.
 Collect the RTOS overview first, then inspect the named task's state, stack,
 wait object, and current context.
 
-### Keil Build and Flash
+### Build and Flash (Keil / IAR)
 
-Discover project → build → parse AXF → flash → verify Flash → reset/halt →
-collect evidence again. Host tests, Keil compilation, and real-board validation
-are different evidence levels and must be reported separately.
+Discover project → build (build_mode: incremental by default, `full` for
+clean rebuilds) → parse the build result (the `firmware` field carries the
+derived output path) → load symbols → flash with confirmation (ELF images
+are flashed per loadable segment; raw bins need an explicit base address)
+→ verify Flash → reset/halt → collect evidence again. Host tests, IDE
+compilation, and real-board validation are different evidence levels and
+must be reported separately.
 
 <!-- guide-section:tools -->
 ## 7. Tool Surface and Profiles
@@ -479,8 +487,11 @@ elf_load(path="build/firmware.elf")
 Load a peripheral description when clock or peripheral state matters:
 
 ```text
-svd_load(svd_path="device.svd")
+svd_load()                                  # auto-locate: cache, project dir,
+                                            # VS Code, STM32Cube, Keil, IAR
+svd_load(svd_path="device.svd")             # explicit path (also cached)
 svd_read_peripheral(peripheral="RCC")
+svd_read_peripheral(peripheral="USART2", include_fields=False)  # compact
 ```
 
 ## 9. Keep session operations ordered

@@ -132,7 +132,11 @@ configure_probe(
 ```
 
 Keil MDK project discovery is available through `discover_keil_projects(...)` and
-`configure_keil_project(...)`. Use `board_smoke_test(...)` as the first real-board check
+`configure_keil_project(...)`. IAR EWARM projects are built through
+`configure_build(backend="iar", ...)` with `IarBuild.exe -make`/`-build` (select via
+`build_mode`). `discover_projects(...)` / `configure_project(...)` cover both IDE
+kinds with backend routing (suffix inference: .uvprojx -> keil_uv4, .ewp -> iar).
+Use `board_smoke_test(...)` as the first real-board check
 before flash, reset-heavy, or diagnosis workflows.
 
 ## Known limits
@@ -144,5 +148,6 @@ before flash, reset-heavy, or diagnosis workflows.
   empty register sets as success.
 - Diagnostic conclusions require positive evidence. A tool-induced halt or a single stationary PC
   sample is not sufficient to claim a startup failure or HardFault.
-- Build/flash integration is still Keil UV4 centric on Windows.
+- Build integration covers Keil UV4 and IAR IarBuild on Windows; ELF images flash per loadable
+  segment through `flash_image`, raw binaries require an explicit base address.
 - Device patching is intentionally lightweight; it is not yet a full plugin or per-board script system.

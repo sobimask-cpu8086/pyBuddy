@@ -363,6 +363,7 @@ sequenceDiagram
 - `jlink_backend.py`：J-Link SDK 路径；
 - `probe_rs_backend.py`：实验性 probe-rs 路径；
 - `sidecar_client.py`：Python 与 Rust sidecar 的内部通信；
+- `flash_file.py`：固件文件烧录编排（ELF 分段解析 → 一次擦除 → 逐段编程校验），jlink/pyocd 共用；
 - `uart_backend.py`：串口日志。
 
 Python 侧仍然负责 MCP、Session、诊断语义、ELF/DWARF、SVD 和 RTOS。Rust sidecar 只负责 probe-rs 硬件会话，不是第二套 MCP 服务。
@@ -457,6 +458,9 @@ McuBuddy/
 | `backends/probe/` | 适配具体探针 SDK | 统一探针操作 | 目标硬件读数 |
 | `elf_manager.py` | 管理 ELF/AXF 与符号信息 | ELF/AXF 文件 | 符号、源码和 DWARF 数据 |
 | `svd_manager.py` | 管理 SVD 外设描述 | 芯片与 SVD | 寄存器和字段语义 |
+| `svd_discovery.py` | 在本机自动定位 SVD（缓存 → 工程目录/VS Code/STM32Cube/Keil/IAR） | 芯片名 | SVD 文件路径与来源 |
+| `firmware_segments.py` | 解析 ELF/bin 为 (地址, 字节) 可装载分段 | 固件文件 | 分段列表与格式 |
+| `firmware_outputs.py` | 从工程文件（.ewp/.uvprojx）推导固件产物路径 | 构建工程配置 | 产物路径与状态 |
 | `build_runtime_base.py` | 构建运行时共享助手（路径校验、日志、固件信息） | 工程与工具配置 | 公共助手 |
 | `build_runtime_keil.py` | Keil UV4 构建/下载运行时 | 工程与工具配置 | 构建执行上下文 |
 | `build_runtime_iar.py` | IAR IarBuild 构建运行时（仅构建，烧录走探针后端） | 工程与工具配置 | 构建执行上下文 |
@@ -534,17 +538,18 @@ list_connected_probes
   → 结构化证据与下一步
 ```
 
-### 9.4 Keil 构建与下载
+### 9.4 构建与下载（Keil / IAR）
 
 ```text
 发现工程
-  → 选择 .uvprojx 与 Target
-  → 配置 Keil UV4 路径
-  → 执行构建
+  → 选择 .uvprojx（Keil）或 .ewp（IAR）与 Target/Configuration
+  → 配置构建后端（configure_build 按 build.backend 分发）
+  → 执行构建（build_mode 默认 incremental：IAR -make / Keil -b；
+    full 强制全量：IAR -build / Keil -r）
   → 解析构建日志
-  → 找到 AXF
+  → firmware 字段给出产物路径（elf.path 未配置时从工程文件推导）
   → 加载符号
-  → 经确认后下载
+  → 经确认后 flash_image 分段烧录（ELF 按可装载段，bin 需基址）
   → Flash/版本/运行行为验证
 ```
 

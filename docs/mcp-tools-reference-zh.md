@@ -39,7 +39,9 @@
 | `configure_elf` | `core` | `session-changing` | `elf_path` | 设置并**立即加载** ELF/AXF（符号、行号、局部变量、CFI）；返回值带 `symbol_count`/`line_entry_count` 可确认调试信息生效，解析失败返回结构化错误。 |
 | `configure_build` | `core` | `session-changing` | `backend`, `build_path`, `project_path`, `target_name` | 设置构建后端（`keil_uv4` 或 `iar`）、工具链可执行文件、工程目标及构建和下载日志路径。 |
 | `discover_keil_projects` | `core` | `read-only` | `root`, `max_depth` | 在目录中查找 Keil 工程、目标和可能的 AXF/ELF 输出。 |
+| `discover_projects` | `build_flash` | `read-only` | `root`, `max_depth`, `backend` | 统一工程发现：同时扫描 Keil（.uvprojx）与 IAR（.ewp）工程，条目带 `backend` 字段（keil_uv4/iar），`backend` 参数可过滤单一 IDE。 |
 | `configure_keil_project` | `core` | `session-changing` | `root`, `project_path`, `build_path`, `target_name` | 从工程路径或搜索根目录自动配置 Keil 构建和 ELF。 |
+| `configure_project` | `build_flash` | `session-changing` | `root`/`project_path`, `backend`, `build_path`, `target_name`, `elf_path` | 统一工程配置：`backend` 缺省时按文件后缀推断（.ewp→iar、.uvprojx→keil_uv4）；IAR 路径配置 IarBuild 与推导的 .out 产物，Keil 路径等同 configure_keil_project。 |
 | `connect_with_config` | `toolset-required` | `connection-changing` | 无 | 使用当前会话配置连接探针及相关调试资源。 |
 | `disconnect_all` | `core` | `connection-changing` | 无 | 关闭探针、日志和辅助服务等当前会话连接。 |
 | `finish_debug_session` | `core` | `execution-changing` | 无 | 执行已登记的执行器停止命令，清除断点，复位并恢复目标运行，然后断开调试资源。 |
@@ -51,11 +53,11 @@
 | `list_connected_probes` | `core` | `read-only` | 无 | 枚举本机连接的 ST-Link、J-Link、CMSIS-DAP 等探针及唯一ID。 |
 | `probe_connect` | `core` | `connection-changing` | `target`, `unique_id` | 使用当前后端连接指定目标和探针。 |
 | `probe_disconnect` | `toolset-required` | `connection-changing` | 无 | 仅断开当前探针连接。 |
-| `probe_halt` | `core` | `execution-changing` | 无 | 暂停目标CPU并保持当前执行位置。 |
-| `probe_resume` | `core` | `execution-changing` | 无 | 从当前位置恢复目标运行。 |
-| `probe_reset` | `core` | `execution-changing` | `halt` | 复位目标，可选择复位后立即暂停。 |
+| `probe_halt` | `probe` | `execution-changing` | 无 | 暂停目标CPU并保持当前执行位置。 |
+| `probe_resume` | `probe` | `execution-changing` | 无 | 从当前位置恢复目标运行。 |
+| `probe_reset` | `probe` | `execution-changing` | `halt` | 复位目标，可选择复位后立即暂停。 |
 | `probe_step` | `toolset-required` | `execution-changing` | 无 | 执行一条机器指令并返回新的PC和符号。 |
-| `continue_target` | `core` | `execution-changing` | `timeout_seconds`, `poll_interval_ms` | 恢复目标执行，并按超时和轮询设置等待；停机后回报停止状态与符号化 PC。 |
+| `continue_target` | `probe` | `execution-changing` | `timeout_seconds`, `poll_interval_ms` | 恢复目标执行，并按超时和轮询设置等待；停机后回报停止状态与符号化 PC。 |
 | `probe_continue_until` | `toolset-required` | `execution-changing` | `address`, `condition_*`, `max_hits` | 运行到地址，可结合符号或寄存器条件过滤命中。 |
 | `step_n_instructions` | `toolset-required` | `execution-changing` | `count` | 连续执行指定数量的汇编指令并记录PC轨迹。 |
 | `source_step` | `toolset-required` | `execution-changing` | 无 | 持续执行指令直到源代码行发生变化。 |
@@ -130,7 +132,7 @@
 
 | 工具 | 配置 | 安全级别 | 主要参数 | 中文说明 |
 |---|---|---|---|---|
-| `svd_load` | `core` | `session-changing` | `svd_path` | 加载 CMSIS-SVD，建立外设、寄存器和字段定义。`svd_path` 可选：不传时自动定位——缓存（`~/.mcubuddy/svd_cache.json`，成功加载过的芯片下次免搜）→ 工程目录 → VS Code 扩展 → STM32Cube 仓库 → Keil packs → IAR 安装目录。命中返回 `source` 标明来源；全部未命中返回 `manual_required`（含已试位置清单），由 AI 层自行获取文件后再用显式路径调用（成功后自动记入缓存）。 |
+| `svd_load` | `core` | `session-changing` | `svd_path` | 加载 CMSIS-SVD，建立外设、寄存器和字段定义。`svd_path` 可选：不传时优先用会话配置中的路径（重启自动恢复，含 `session_config` 来源标记），否则自动定位——工程目录 → VS Code 扩展 → STM32Cube 仓库 → Keil packs → IAR 安装目录。命中返回 `source` 标明来源；全部未命中返回 `manual_required`（含已试位置清单），由 AI 层自行获取文件后再用显式路径调用（成功后写入会话配置，重启免重配）。 |
 | `svd_list_peripherals` | `toolset-required` | `read-only` | 无 | 列出当前SVD中的全部外设。 |
 | `svd_get_registers` | `toolset-required` | `read-only` | `peripheral` | 返回指定外设的寄存器布局，不访问硬件。 |
 | `svd_read_peripheral` | `core` | `read-only` | `peripheral` | 读取指定外设全部寄存器并解释字段值。 |
