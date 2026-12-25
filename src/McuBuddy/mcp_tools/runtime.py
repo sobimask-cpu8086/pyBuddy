@@ -235,7 +235,10 @@ def register_runtime_tools(registrar: SessionToolRegistrar, session: SessionStat
         omitted (.uvprojx -> keil_uv4, .ewp -> iar). Without project_path,
         discovers under root and configures the first match. For IAR the
         result configures IarBuild (incremental -make by default at build
-        time) and the derived .out ELF path.
+        time) and the derived .out ELF path. When the session already had a
+        configuration, the result carries a `previous_config_overwritten`
+        section listing every changed field (from -> to) so the overwrite is
+        never silent; reconfiguring remains allowed.
         """
         return _configure_project(
             session,

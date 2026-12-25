@@ -41,7 +41,7 @@
 | `discover_keil_projects` | `build_flash` | `read-only` | `root`, `max_depth` | 在目录中查找 Keil 工程、目标和可能的 AXF/ELF 输出。 |
 | `discover_projects` | `build_flash` | `read-only` | `root`, `max_depth`, `backend` | 统一工程发现：同时扫描 Keil（.uvprojx）与 IAR（.ewp）工程，条目带 `backend` 字段（keil_uv4/iar），`backend` 参数可过滤单一 IDE。 |
 | `configure_keil_project` | `build_flash` | `session-changing` | `root`, `project_path`, `build_path`, `target_name` | 从工程路径或搜索根目录自动配置 Keil 构建和 ELF。 |
-| `configure_project` | `build_flash` | `session-changing` | `root`/`project_path`, `backend`, `build_path`, `target_name`, `elf_path` | 统一工程配置：`backend` 缺省时按文件后缀推断（.ewp→iar、.uvprojx→keil_uv4）；IAR 路径配置 IarBuild 与推导的 .out 产物，Keil 路径等同 configure_keil_project。 |
+| `configure_project` | `build_flash` | `session-changing` | `root`/`project_path`, `backend`, `build_path`, `target_name`, `elf_path` | 统一工程配置：`backend` 缺省时按文件后缀推断（.ewp→iar、.uvprojx→keil_uv4）；IAR 路径配置 IarBuild 与推导的 .out 产物，Keil 路径等同 configure_keil_project。会话已有配置时结果带 `previous_config_overwritten` 警示段（逐字段 from→to，不阻断重配）。 |
 | `connect_with_config` | `toolset-required` | `connection-changing` | 无 | 使用当前会话配置连接探针及相关调试资源。 |
 | `disconnect_all` | `core` | `connection-changing` | 无 | 关闭探针、日志和辅助服务等当前会话连接。 |
 | `finish_debug_session` | `core` | `execution-changing` | 无 | 执行已登记的执行器停止命令，清除断点，复位并恢复目标运行，然后断开调试资源。 |

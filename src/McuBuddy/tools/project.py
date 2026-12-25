@@ -29,6 +29,43 @@ def create_project_backend(backend: str) -> BaseProjectDiscovery:
         raise ValueError(f"Unsupported project backend '{backend}'. Use keil_uv4 or iar.")
 
 
+def _build_elf_snapshot(session: SessionState) -> dict[str, str | None]:
+    return {
+        "backend": session.config.build.backend,
+        "project_path": session.config.build.project_path,
+        "build_path": session.config.build.build_path,
+        "target_name": session.config.build.target_name,
+        "elf_path": session.config.elf.path,
+    }
+
+
+def _attach_overwrite_note(
+    result: dict, previous: dict[str, str | None], session: SessionState
+) -> dict:
+    """Flag an advisory note when an existing session configuration is replaced.
+
+    Only sessions that already had a project configured count: the first
+    configuration is setup, not an overwrite. Reconfiguring stays a legal
+    session-changing operation, so this never blocks the call.
+    """
+    if result.get("status") not in {"ok", "partial"} or not previous.get("project_path"):
+        return result
+    current = _build_elf_snapshot(session)
+    changed = {
+        field: {"from": value, "to": current.get(field)}
+        for field, value in previous.items()
+        if value != current.get(field)
+    }
+    if not changed:
+        return result
+    note = "; ".join(f"{field}: {c['from']} -> {c['to']}" for field, c in changed.items())
+    return {
+        **result,
+        "summary": f"{result.get('summary', '')} Previous configuration overwritten ({note}).",
+        "previous_config_overwritten": changed,
+    }
+
+
 def discover_projects(root: str, max_depth: int = 6, backend: str | None = None) -> dict:
     """Discover Keil MDK and IAR EWARM projects under a directory.
 
@@ -131,7 +168,8 @@ def configure_project(
             }
         selected_project_path = str(resolved)
 
-    return create_project_backend(resolved_backend).configure(
+    previous = _build_elf_snapshot(session)
+    result = create_project_backend(resolved_backend).configure(
         session,
         project_path=selected_project_path,
         build_path=build_path,
@@ -140,6 +178,7 @@ def configure_project(
         build_log_path=build_log_path,
         flash_log_path=flash_log_path,
     )
+    return _attach_overwrite_note(result, previous, session)
 
 
 def discover_keil_projects(root: str, max_depth: int = 6) -> dict:
@@ -158,7 +197,8 @@ def configure_keil_project(
     flash_log_path: str | None = None,
 ) -> dict:
     """Configure Keil build and ELF paths using explicit values or auto-discovery."""
-    return create_project_backend("keil_uv4").configure(
+    previous = _build_elf_snapshot(session)
+    result = create_project_backend("keil_uv4").configure(
         session,
         root=root,
         project_path=project_path,
@@ -168,3 +208,4 @@ def configure_keil_project(
         build_log_path=build_log_path,
         flash_log_path=flash_log_path,
     )
+    return _attach_overwrite_note(result, previous, session)

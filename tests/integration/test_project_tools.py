@@ -151,6 +151,31 @@ def test_configure_project_routes_iar_backend(tmp_path: Path) -> None:
     assert session.config.elf.path.endswith("app.out")
 
 
+def test_configure_project_warns_when_overwriting_session_config(tmp_path: Path) -> None:
+    iar_dir = tmp_path / "EWARM"
+    exe_dir = iar_dir / "Debug" / "Exe"
+    exe_dir.mkdir(parents=True)
+    (iar_dir / "App.ewp").write_text(_IAR_EWP, encoding="utf-8")
+    (exe_dir / "app.out").write_bytes(b"ELF")
+
+    session = SessionState()
+    first = configure_project(
+        session,
+        project_path=str(iar_dir / "App.ewp"),
+        build_path=r"C:\iar\IarBuild.exe",
+    )
+    assert first["status"] == "ok"
+    assert "previous_config_overwritten" not in first  # first config is setup
+
+    second = configure_project(
+        session, project_path=str(iar_dir / "App.ewp"), target_name="Release"
+    )
+
+    changed = second["previous_config_overwritten"]
+    assert changed["target_name"] == {"from": "Debug", "to": "Release"}
+    assert "Previous configuration overwritten" in second["summary"]
+
+
 def test_configure_project_infers_backend_from_suffix(tmp_path: Path) -> None:
     project = tmp_path / "App.ewp"
     project.write_text(_IAR_EWP, encoding="utf-8")
