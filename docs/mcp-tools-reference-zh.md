@@ -124,7 +124,7 @@
 | `flash_firmware` | `core` | `persistent-destructive` | `timeout_seconds`, `confirm` | 调用已配置后端的下载流程写入固件（仅 Keil 提供；IAR 后端会返回引导走 `flash_image` 通过探针后端烧录）。 |
 | `erase_flash` | `toolset-required` | `persistent-destructive` | `start_address`, `end_address`, `chip_erase`, `confirm` | 擦除指定Flash范围或整片Flash。 |
 | `program_flash` | `toolset-required` | `persistent-destructive` | `address`, `data`, `verify`, `confirm` | 把原始字节写入已擦除的Flash区域，可随后校验。 |
-| `flash_image` | `core` | `persistent-destructive` | `path`, `address`（可选）, `erase_mode`, `verify`, `confirm` | 对镜像文件执行一次擦除（合并连续地址区间）、逐段编程、逐段校验和可选复位的一体化流程。ELF 族镜像（.elf/.axf/.out）用 pyelftools 解析 program headers（p_paddr LMA）自带加载地址，`address` 被忽略；裸 `.bin` 必须提供工程链接基址（如向量表地址），工具不会猜测。`.hex` 暂不支持。 |
+| `flash_image` | `core` | `persistent-destructive` | `path`, `address`（可选）, `erase_mode`, `verify`, `confirm` | 对镜像文件执行一次擦除（合并连续地址区间）、逐段编程、逐段校验和可选复位的一体化流程。ELF 族镜像（.elf/.axf/.out）用 pyelftools 解析 program headers（p_paddr LMA）自带加载地址，`address` 被忽略；裸 `.bin` 必须提供工程链接基址（如向量表地址），工具不会猜测。`.hex` 暂不支持。结果带 `cross_check` 警示段：镜像与会话调试 ELF 不同源或位于工程目录之外时给出警告（不阻断，烧录 bootloader 等其他镜像是合法操作）。 |
 | `verify_flash` | `toolset-required` | `read-only` | `address`, `data` | 比较目标Flash内容与期望原始字节。 |
 | `compare_elf_to_flash` | `core` | `read-only` | 无 | 比较ELF全部可加载段与目标实际存储内容。 |
 

@@ -66,6 +66,53 @@ def program_flash(
         }
 
 
+def _flash_cross_check(session: SessionState, image_path: Path) -> dict:
+    """Advisory consistency checks for the image about to be flashed.
+
+    The debug tool legitimately flashes images that differ from the
+    session ELF (bootloaders, test images), so mismatches are reported
+    as warnings and never block the operation.
+    """
+    config = session.config
+    warnings: list[str] = []
+
+    session_elf = config.elf.path
+    matches_session_elf = False
+    if session_elf:
+        try:
+            matches_session_elf = Path(session_elf).expanduser().resolve() == image_path
+        except OSError:
+            matches_session_elf = False
+        if not matches_session_elf:
+            warnings.append(
+                f"Image differs from the session debug ELF ({session_elf})."
+            )
+    else:
+        warnings.append(
+            "No debug ELF configured for this session; cannot cross-check "
+            "the image identity (call configure_elf)."
+        )
+
+    project_path = config.build.project_path
+    under_project_dir = False
+    if project_path:
+        project_dir = Path(project_path).expanduser().resolve().parent
+        try:
+            under_project_dir = image_path.is_relative_to(project_dir)
+        except (OSError, ValueError):
+            under_project_dir = False
+        if not under_project_dir:
+            warnings.append(
+                f"Image is outside the configured project directory ({project_dir})."
+            )
+
+    return {
+        "matches_session_elf": matches_session_elf,
+        "under_project_dir": under_project_dir,
+        "warnings": warnings,
+    }
+
+
 def flash_image(
     session: SessionState,
     path: str,
@@ -148,6 +195,7 @@ def flash_image(
             **result,
             "path": str(image_path),
             "size": image_path.stat().st_size,
+            "cross_check": _flash_cross_check(session, image_path),
         }
     except Exception as e:
         return {

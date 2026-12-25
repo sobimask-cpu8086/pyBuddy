@@ -436,3 +436,86 @@ def test_verify_flash_tool_converts_list_input() -> None:
 
     assert result["status"] == "ok"
     assert result["payload"] == b"\xaa\x55"
+
+
+def _flash_image_session(tmp_path, config: RuntimeConfig) -> SimpleNamespace:
+    firmware = tmp_path / "firmware.bin"
+    firmware.write_bytes(b"\xaa\x55")
+    probe = SimpleNamespace(
+        capabilities=frozenset({ProbeCapability.FLASH_IMAGE}),
+        flash_file=lambda path, **kwargs: {"status": "ok"},
+    )
+    config.flash.allow_erase = True
+    config.flash.allow_program = True
+    config.security.allowed_file_paths = [str(tmp_path)]
+    return SimpleNamespace(services=SimpleNamespace(probe=probe), config=config), firmware
+
+
+def test_flash_image_cross_check_warns_on_foreign_image(tmp_path) -> None:
+    session, firmware = _flash_image_session(tmp_path, RuntimeConfig())
+    other_elf = tmp_path / "other.out"
+    other_elf.write_bytes(b"\x00" * 8)
+    session.config.elf.path = str(other_elf)
+    session.config.build.project_path = str(tmp_path / "proj.ewp")
+
+    result = probe_tools.flash_image(
+        session, path=str(firmware), address=0x08020000, confirm=True
+    )
+
+    assert result["status"] == "ok"
+    cross = result["cross_check"]
+    assert cross["matches_session_elf"] is False
+    assert cross["under_project_dir"] is True
+    assert any("differs from the session debug ELF" in w for w in cross["warnings"])
+
+
+def test_flash_image_cross_check_passes_for_session_elf(tmp_path) -> None:
+    project_dir = tmp_path / "proj"
+    project_dir.mkdir()
+    session, firmware = _flash_image_session(tmp_path, RuntimeConfig())
+    # rebuild the firmware inside the project dir for the full-pass case
+    firmware = project_dir / "firmware.bin"
+    firmware.write_bytes(b"\xaa\x55")
+    session.config.elf.path = str(firmware)
+    session.config.build.project_path = str(project_dir / "proj.ewp")
+
+    result = probe_tools.flash_image(
+        session, path=str(firmware), address=0x08020000, confirm=True
+    )
+
+    assert result["status"] == "ok"
+    assert result["cross_check"] == {
+        "matches_session_elf": True,
+        "under_project_dir": True,
+        "warnings": [],
+    }
+
+
+def test_flash_image_cross_check_notes_missing_session_elf(tmp_path) -> None:
+    session, firmware = _flash_image_session(tmp_path, RuntimeConfig())
+    session.config.build.project_path = str(tmp_path / "proj.ewp")
+
+    result = probe_tools.flash_image(
+        session, path=str(firmware), address=0x08020000, confirm=True
+    )
+
+    assert result["status"] == "ok"
+    cross = result["cross_check"]
+    assert cross["matches_session_elf"] is False
+    assert any("No debug ELF configured" in w for w in cross["warnings"])
+
+
+def test_flash_image_cross_check_warns_outside_project(tmp_path) -> None:
+    session, firmware = _flash_image_session(tmp_path, RuntimeConfig())
+    session.config.elf.path = str(firmware)
+    session.config.build.project_path = str(tmp_path / "proj" / "proj.ewp")
+
+    result = probe_tools.flash_image(
+        session, path=str(firmware), address=0x08020000, confirm=True
+    )
+
+    assert result["status"] == "ok"
+    cross = result["cross_check"]
+    assert cross["matches_session_elf"] is True
+    assert cross["under_project_dir"] is False
+    assert any("outside the configured project directory" in w for w in cross["warnings"])

@@ -72,6 +72,10 @@ def register_probe_memory_tools(registrar: SessionToolRegistrar, session: Sessio
         configured. erase_mode accepts 'sector' (default) or 'chip'. This
         persistent operation requires explicit confirmation and both flash
         erase and programming to be enabled.
+        The result carries a `cross_check` section: advisory warnings when
+        the image differs from the session debug ELF or lies outside the
+        configured project directory (never blocking; flashing other images
+        such as bootloaders is legitimate).
         """
         return probe_tools.flash_image(
             session,
